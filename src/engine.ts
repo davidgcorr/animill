@@ -1,7 +1,9 @@
 import {
   Code,
   Circle,
+  Curve,
   Line,
+  Shape,
   Txt,
   CubicBezier,
   Latex,
@@ -27,7 +29,7 @@ import {
 import { parser } from "@lezer/javascript";
 import { HighlightStyle } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
-import { schemes, type Document, type Item, type ColorScheme } from "./model";
+import { fonts, schemes, type Document, type Item, type ColorScheme } from "./model";
 import { sampleAnimations } from "./animation";
 import { naturalBounds } from "./viewport";
 import type { Camera, Viewport } from "./viewport";
@@ -155,6 +157,9 @@ export function createEngine(
   };
   player.onRender.subscribe(render);
   player.onFrameChanged.subscribe(onFrame, false);
+  void document.fonts?.ready.then(() => {
+    if (!disposed) player.requestRender();
+  });
   const log = (entry: LogPayload) => {
     if (entry.level === LogLevel.Error && !disposed)
       onError(String(entry.message));
@@ -266,7 +271,7 @@ function makeNode(i: Item): Node {
     root.add(
       new Txt({
         text: i.content,
-        fontFamily: "sans-serif",
+        fontFamily: fonts[i.fontFamily]?.family ?? "sans-serif",
         fontSize: i.fontSize,
         fontWeight: i.fontWeight,
         lineHeight: i.fontSize * 1.4,
@@ -339,7 +344,7 @@ function makeNode(i: Item): Node {
     new Code({
       code: i.content,
       fontSize: i.fontSize,
-      fontFamily: "monospace",
+      fontFamily: fonts[i.fontFamily]?.family ?? "monospace",
       lineHeight: i.fontSize * 1.5,
       fill: i.color,
       highlighter: highlighter(i.colorScheme),
@@ -364,12 +369,25 @@ function latexGlyphs(latex: Latex) {
   }
   return glyphCache.get(latex)!;
 }
+function withAlpha(hex: string, alpha: number) {
+  const a = Math.max(0, Math.min(1, alpha));
+  if (a >= 0.999) return hex;
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return hex;
+  const r = parseInt(clean.slice(0, 2), 16),
+    g = parseInt(clean.slice(2, 4), 16),
+    b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
 function applyFrame(node: Node, item: Item, time: number) {
   const state = sampleAnimations(item, time);
   node.opacity(state.opacity);
   node.position([item.x, item.y + state.offsetY]);
   node.scale(item.scale * state.scale);
-  if (node instanceof CubicBezier) node.end(state.reveal);
+  if (node instanceof Curve) node.end(state.reveal);
+  if (item.kind === "shape" && node instanceof Shape) {
+    node.fill(withAlpha(item.background, state.fillReveal));
+  }
   if (item.kind === "latex" && node instanceof Latex) {
     const leaves = latexGlyphs(node);
     const count = Math.floor(leaves.length * state.typing + 1e-8);

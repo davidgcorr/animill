@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, FileImage, Film, LoaderCircle } from "lucide-react";
+import {
+  Check,
+  CodeXml,
+  Copy,
+  Download,
+  FileImage,
+  Film,
+  LoaderCircle,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -20,14 +29,15 @@ import {
 } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
 import type { Document } from "@/model";
-import type { Camera, Viewport } from "@/viewport";
-import type { ExportFormat, ExportProgress } from "@/export";
+import { itemsBoundingBox, type Camera, type Viewport } from "@/viewport";
+import type { ExportFormat, ExportFraming, ExportProgress } from "@/export";
 export function ExportDialog({
   format: initialFormat,
   onClose,
   doc,
   viewport,
   camera,
+  selectedIds,
   download,
 }: {
   format: ExportFormat | null;
@@ -35,27 +45,47 @@ export function ExportDialog({
   doc: Document;
   viewport: Viewport;
   camera: Camera;
+  selectedIds: string[];
   download: (blob: Blob, name: string) => void;
 }) {
   const [format, setFormat] = useState<ExportFormat>("gif"),
     [width, setWidth] = useState(640),
     [fps, setFps] = useState(15),
-    [framing, setFraming] = useState<"all" | "view">("all"),
+    [framing, setFraming] = useState<ExportFraming>("all"),
     [progress, setProgress] = useState<ExportProgress | null>(null),
+    [iframeResult, setIframeResult] = useState<{
+      code: string;
+      blob: Blob;
+    } | null>(null),
+    [copied, setCopied] = useState(false),
     [error, setError] = useState("");
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
     if (initialFormat) {
       setFormat(initialFormat);
+      setFraming(selectedIds.length > 0 ? "selection" : "all");
+      setIframeResult(null);
+      setCopied(false);
       setError("");
     }
-  }, [initialFormat]);
+  }, [initialFormat, selectedIds.length]);
   useEffect(() => () => controller.current?.abort(), []);
+  let ratio = framing === "view" ? viewport.height / viewport.width : 9 / 16;
+  if (framing === "selection" && selectedIds.length > 0) {
+    const selectedSet = new Set(selectedIds);
+    const box = itemsBoundingBox(
+      doc.items.filter((i) => selectedSet.has(i.id)),
+      12,
+    );
+    if (box) ratio = box.height / box.width;
+  }
+  const height = Math.max(2, Math.round((width * ratio) / 2) * 2);
   async function start() {
     if (controller.current) return;
     const control = new AbortController();
     controller.current = control;
     setProgress({ percent: 0, label: "Preparing animation…" });
+    setIframeResult(null);
     setError("");
     try {
       const { exportAnimation } = await import("@/export");
@@ -64,11 +94,27 @@ export function ExportDialog({
         doc,
         viewport,
         camera,
-        { format, width, fps, framing },
+        { format, width, fps, framing, selectedIds },
         control.signal,
         setProgress,
       );
       control.signal.throwIfAborted();
+      if (format === "iframe") {
+        const html = await blob.text();
+        const escaped = html
+          .replace(/&/g, "&amp;")
+          .replace(/"/g, "&quot;");
+        const code = `<iframe srcdoc="${escaped}" width="${width}" height="${height}" style="border:0;max-width:100%;border-radius:8px;overflow:hidden;" loading="lazy"></iframe>`;
+        setIframeResult({ code, blob });
+        try {
+          await navigator.clipboard.writeText(code);
+          setCopied(true);
+          toast.success("iframe embed code copied to clipboard.");
+        } catch {
+          toast.success("iframe embed ready.");
+        }
+        return;
+      }
       download(blob, `${doc.name || "Untitled"}.${format}`);
       toast.success(`${format === "gif" ? "GIF" : "Video"} exported.`);
       onClose();
@@ -86,14 +132,6 @@ export function ExportDialog({
     controller.current?.abort();
     onClose();
   }
-  const height = Math.max(
-    2,
-    Math.round(
-      (width *
-        (framing === "all" ? 9 / 16 : viewport.height / viewport.width)) /
-        2,
-    ) * 2,
-  );
   return (
     <Dialog
       open={initialFormat !== null}
@@ -106,14 +144,17 @@ export function ExportDialog({
           <DialogTitle className="flex items-center gap-2">
             {format === "gif" ? (
               <FileImage className="size-4" />
+            ) : format === "iframe" ? (
+              <CodeXml className="size-4" />
             ) : (
               <Film className="size-4" />
             )}
             Export animation
           </DialogTitle>
           <DialogDescription>
-            Render the whole animation in your browser. The canvas grid and
-            editor controls stay out of the file.
+            {selectedIds.length > 0 && framing === "selection"
+              ? `Exporting ${selectedIds.length} selected ${selectedIds.length === 1 ? "object" : "objects"} with a tight bounding box.`
+              : "Render the whole animation in your browser. The canvas grid and editor controls stay out of the file."}
           </DialogDescription>
         </DialogHeader>
         <fieldset disabled={!!progress} className="export-fields">
@@ -131,6 +172,7 @@ export function ExportDialog({
                 <SelectItem value="gif">Animated GIF</SelectItem>
                 <SelectItem value="webm">Video · WebM</SelectItem>
                 <SelectItem value="mp4">Video · MP4</SelectItem>
+                <SelectItem value="iframe">Embed · iframe</SelectItem>
               </SelectContent>
             </Select>
           </Label>
@@ -138,13 +180,19 @@ export function ExportDialog({
             <span>Framing</span>
             <Select
               value={framing}
-              onValueChange={(value) => setFraming(value as "all" | "view")}
+              onValueChange={(value) => setFraming(value as ExportFraming)}
               disabled={!!progress}
             >
               <SelectTrigger aria-label="Export framing">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                {selectedIds.length > 0 && (
+                  <SelectItem value="selection">
+                    Selected {selectedIds.length === 1 ? "object" : "objects"} ·
+                    tight fit
+                  </SelectItem>
+                )}
                 <SelectItem value="all">Fit all objects · 16:9</SelectItem>
                 <SelectItem value="view">Current view</SelectItem>
               </SelectContent>
@@ -208,9 +256,57 @@ export function ExportDialog({
             {error}
           </p>
         )}
+        {iframeResult && (
+          <div className="space-y-2">
+            <Label className="property-field">
+              <span>Embed code</span>
+              <Textarea
+                aria-label="iframe embed code"
+                readOnly
+                rows={3}
+                value={iframeResult.code}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+            </Label>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(iframeResult.code);
+                  setCopied(true);
+                  toast.success("iframe embed code copied.");
+                }}
+              >
+                {copied ? (
+                  <Check className="size-3" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
+                {copied ? "Copied" : "Copy iframe"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  download(
+                    iframeResult.blob,
+                    `${doc.name || "Untitled"}.html`,
+                  );
+                  toast.success("HTML embed downloaded.");
+                }}
+              >
+                <Download className="size-3" />
+                Download .html
+              </Button>
+            </div>
+          </div>
+        )}
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={close}>
-            {progress ? "Cancel export" : "Cancel"}
+            {progress ? "Cancel export" : iframeResult ? "Done" : "Cancel"}
           </Button>
           <Button size="sm" onClick={start} disabled={!!progress}>
             {progress ? (
@@ -218,7 +314,11 @@ export function ExportDialog({
             ) : (
               <Download className="size-3" />
             )}
-            {progress ? "Exporting…" : `Export ${format.toUpperCase()}`}
+            {progress
+              ? "Exporting…"
+              : format === "iframe"
+                ? "Generate iframe"
+                : `Export ${format.toUpperCase()}`}
           </Button>
         </DialogFooter>
       </DialogContent>

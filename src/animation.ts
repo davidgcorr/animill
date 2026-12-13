@@ -11,7 +11,12 @@ export function sampleAnimations(item: Item, time: number) {
   );
   let opacity = firstEntrance && time < firstEntrance.start ? 0 : 1,
     offsetY = 0,
-    reveal = ordered.some((a) => a.type === "drawIn") ? 0 : 1,
+    reveal = ordered.some(
+      (a) => a.type === "drawIn" || a.type === "selfBuild",
+    )
+      ? 0
+      : 1,
+    fillReveal = ordered.some((a) => a.type === "selfBuild") ? 0 : 1,
     scale = 1;
   const characters = Array.from(item.content);
   let visible = characters.length;
@@ -38,6 +43,10 @@ export function sampleAnimations(item: Item, time: number) {
       case "drawIn":
         reveal = eased;
         break;
+      case "selfBuild":
+        reveal = easeInOutCubic(Math.min(1, progress / 0.65));
+        fillReveal = easeInOutCubic(Math.max(0, Math.min(1, (progress - 0.5) / 0.5)));
+        break;
       case "typeIn":
         typing = progress;
         visible = Math.floor(characters.length * progress + 1e-8);
@@ -53,5 +62,5 @@ export function sampleAnimations(item: Item, time: number) {
   }
   // Slice Unicode code points to keep emoji and other surrogate pairs intact.
   const code = characters.slice(0, visible).join("");
-  return { opacity, offsetY, reveal, scale, code, typing };
+  return { opacity, offsetY, reveal, fillReveal, scale, code, typing };
 }

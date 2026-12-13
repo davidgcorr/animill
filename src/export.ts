@@ -10,14 +10,21 @@ import {
   type VideoCodec,
 } from "mediabunny";
 import { createFrameRenderer } from "./engine";
-import { fitCamera, type Camera, type Viewport } from "./viewport";
+import {
+  fitCamera,
+  itemsBoundingBox,
+  type Camera,
+  type Viewport,
+} from "./viewport";
 import type { Document } from "./model";
-export type ExportFormat = "gif" | "webm" | "mp4";
+export type ExportFormat = "gif" | "webm" | "mp4" | "iframe";
+export type ExportFraming = "all" | "view" | "selection";
 export interface ExportOptions {
   format: ExportFormat;
   width: number;
   fps: number;
-  framing: "all" | "view";
+  framing: ExportFraming;
+  selectedIds?: string[];
 }
 export interface ExportProgress {
   percent: number;
@@ -26,11 +33,25 @@ export interface ExportProgress {
 const yieldToBrowser = () =>
   new Promise<void>((resolve) => setTimeout(resolve, 0));
 export function exportViewport(
-  options: ExportOptions,
+  options: Pick<ExportOptions, "framing" | "width" | "selectedIds">,
   current: Viewport,
+  doc?: Document,
 ): Viewport {
-  const ratio =
+  let ratio =
     options.framing === "view" ? current.height / current.width : 9 / 16;
+  if (
+    options.framing === "selection" &&
+    doc &&
+    options.selectedIds &&
+    options.selectedIds.length > 0
+  ) {
+    const selectedSet = new Set(options.selectedIds);
+    const box = itemsBoundingBox(
+      doc.items.filter((i) => selectedSet.has(i.id)),
+      12,
+    );
+    if (box) ratio = box.height / box.width;
+  }
   return {
     width: options.width,
     height: Math.max(2, Math.round((options.width * ratio) / 2) * 2),
@@ -44,36 +65,61 @@ export async function exportAnimation(
   signal: AbortSignal,
   onProgress: (p: ExportProgress) => void,
 ): Promise<Blob> {
-  const size = exportViewport(options, current),
+  const isSelection =
+    options.framing === "selection" &&
+    options.selectedIds &&
+    options.selectedIds.length > 0;
+  const selectedSet = isSelection ? new Set(options.selectedIds) : null;
+  const exportDoc: Document = selectedSet
+    ? { ...doc, items: doc.items.filter((i) => selectedSet.has(i.id)) }
+    : doc;
+  const size = exportViewport(options, current, exportDoc),
     factor = size.width / current.width;
-  const fitted = fitCamera(doc.items, { width: 1280, height: 720 }),
-    fitFactor = size.width / 1280;
-  const camera =
-    options.framing === "all"
-      ? {
-          x: fitted.x * fitFactor,
-          y: fitted.y * fitFactor,
-          zoom: fitted.zoom * fitFactor,
-        }
-      : {
-          x: currentCamera.x * factor,
-          y: currentCamera.y * factor,
-          zoom: currentCamera.zoom * factor,
-        };
+  let camera: Camera;
+  if (isSelection) {
+    const box = itemsBoundingBox(exportDoc.items, 12);
+    if (box) {
+      const zoom = Math.min(size.width / box.width, size.height / box.height);
+      camera = {
+        x: -(box.x + box.width / 2) * zoom,
+        y: -(box.y + box.height / 2) * zoom,
+        zoom,
+      };
+    } else {
+      camera = { x: 0, y: 0, zoom: 1 };
+    }
+  } else if (options.framing === "all") {
+    const fitted = fitCamera(exportDoc.items, { width: 1280, height: 720 }),
+      fitFactor = size.width / 1280;
+    camera = {
+      x: fitted.x * fitFactor,
+      y: fitted.y * fitFactor,
+      zoom: fitted.zoom * fitFactor,
+    };
+  } else {
+    camera = {
+      x: currentCamera.x * factor,
+      y: currentCamera.y * factor,
+      zoom: currentCamera.zoom * factor,
+    };
+  }
   onProgress({ percent: 0, label: "Preparing animation…" });
   await document.fonts.ready;
   signal.throwIfAborted();
   const renderer = await createFrameRenderer(
-    doc,
+    exportDoc,
     size,
     camera,
     options.fps,
     signal,
   );
-  const count = Math.ceil(doc.duration * options.fps);
+  const count = Math.ceil(exportDoc.duration * options.fps);
   let output: Output | undefined;
   try {
-    const gif = options.format === "gif" ? GIFEncoder() : null;
+    const gif =
+      options.format === "gif" || options.format === "iframe"
+        ? GIFEncoder()
+        : null;
     let video: CanvasSource | undefined, target: BufferTarget | undefined;
     if (!gif) {
       const quality = new Quality("high");
@@ -147,7 +193,23 @@ export async function exportAnimation(
     onProgress({ percent: 97, label: "Finishing file…" });
     if (gif) {
       gif.finish();
-      return new Blob([gif.bytes()], { type: "image/gif" });
+      const gifBlob = new Blob([gif.bytes()], { type: "image/gif" });
+      if (options.format === "iframe") {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Could not encode iframe."));
+          reader.readAsDataURL(gifBlob);
+        });
+        const title = (exportDoc.name || "Animation")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+        const html = `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:${exportDoc.background};display:flex;align-items:center;justify-content:center}img{width:100%;height:100%;object-fit:contain;display:block}</style></head><body><img src="${dataUrl}" alt="${title}"/></body></html>`;
+        return new Blob([html], { type: "text/html" });
+      }
+      return gifBlob;
     }
     await output!.finalize();
     signal.throwIfAborted();

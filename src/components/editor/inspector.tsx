@@ -22,12 +22,14 @@ import { Slider } from "@/components/ui/slider";
 import { IconButton } from "./icon-button";
 import {
   colors,
+  fonts,
   schemes,
   animationEnd,
   animationTypes,
   animationLabels,
   newAnimation,
   itemLabel,
+  type FontFamily,
   type Item,
   type Animation,
   type ColorScheme,
@@ -70,26 +72,85 @@ export function NumberField({
     </Label>
   );
 }
+function hexToHsl(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "");
+  if (clean.length !== 6) return [0, 0, 0.5];
+  const r = parseInt(clean.slice(0, 2), 16) / 255,
+    g = parseInt(clean.slice(2, 4), 16) / 255,
+    b = parseInt(clean.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b),
+    min = Math.min(r, g, b),
+    l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min,
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+function hslToHex(h: number, s: number, l: number): string {
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s,
+    p = 2 * l - q;
+  const toHex = (v: number) =>
+    Math.round(Math.max(0, Math.min(255, v * 255)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(hue2rgb(p, q, h + 1 / 3))}${toHex(hue2rgb(p, q, h))}${toHex(hue2rgb(p, q, h - 1 / 3))}`;
+}
+function nearbyPalette(hex: string): string[] {
+  const [h, s] = hexToHsl(hex);
+  if (s < 0.06) return colors;
+  return [0.18, 0.32, 0.48, 0.64, 0.8, 0.93].map((l) => hslToHex(h, s, l));
+}
 function ColorField({
   label,
+  pickerLabel,
   value,
   onChange,
 }: {
   label: string;
+  pickerLabel?: string;
   value: string;
   onChange: (c: string) => void;
 }) {
+  const palette = nearbyPalette(value);
   return (
-    <Label className="property-field color-field">
+    <Label className="property-field">
       <span>{label}</span>
-      <div className="color-value">
+      <div className="color-swatches">
+        {palette.map((c) => (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            key={c}
+            aria-label={`Set ${label.toLowerCase()} ${c}`}
+            className={
+              value.toLowerCase() === c.toLowerCase()
+                ? "color-swatch chosen"
+                : "color-swatch"
+            }
+            style={{ backgroundColor: c }}
+            onClick={() => onChange(c)}
+          />
+        ))}
         <Input
+          className="color-picker"
           type="color"
-          aria-label={label}
+          aria-label={pickerLabel ?? label}
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
-        <span>{value.toUpperCase()}</span>
       </div>
     </Label>
   );
@@ -190,18 +251,16 @@ export function Inspector({
                     </SelectContent>
                   </Select>
                 </Label>
-                <div className="property-row">
-                  <ColorField
-                    label="Fill"
-                    value={item.background}
-                    onChange={(background) => update({ background })}
-                  />
-                  <ColorField
-                    label="Stroke"
-                    value={item.stroke}
-                    onChange={(stroke) => update({ stroke })}
-                  />
-                </div>
+                <ColorField
+                  label="Fill"
+                  value={item.background}
+                  onChange={(background) => update({ background })}
+                />
+                <ColorField
+                  label="Stroke"
+                  value={item.stroke}
+                  onChange={(stroke) => update({ stroke })}
+                />
                 <NumberField
                   label="Stroke width"
                   min={0}
@@ -272,61 +331,63 @@ export function Inspector({
                     </SelectContent>
                   </Select>
                 </Label>
-                <div className="property-row">
-                  <ColorField
-                    label="Background"
-                    value={item.background}
-                    onChange={(background) => update({ background })}
-                  />
-                  <ColorField
-                    label="Stroke"
-                    value={item.stroke}
-                    onChange={(stroke) => update({ stroke })}
-                  />
-                </div>
-                <div className="property-row">
-                  <ColorField
-                    label="Text color"
-                    value={item.color}
-                    onChange={(color) => update({ color })}
-                  />
-                  <NumberField
-                    label="Stroke width"
-                    value={item.strokeWidth}
-                    min={0}
-                    max={12}
-                    step={0.5}
-                    onChange={(strokeWidth) => update({ strokeWidth })}
-                  />
-                </div>
+                <ColorField
+                  label="Background"
+                  value={item.background}
+                  onChange={(background) => update({ background })}
+                />
+                <ColorField
+                  label="Stroke"
+                  value={item.stroke}
+                  onChange={(stroke) => update({ stroke })}
+                />
+                <ColorField
+                  label="Text color"
+                  value={item.color}
+                  onChange={(color) => update({ color })}
+                />
+                <NumberField
+                  label="Stroke width"
+                  value={item.strokeWidth}
+                  min={0}
+                  max={12}
+                  step={0.5}
+                  onChange={(strokeWidth) => update({ strokeWidth })}
+                />
               </>
             ) : (
+              <ColorField
+                label={item.kind === "bezier" ? "Stroke" : "Color"}
+                pickerLabel="Custom color"
+                value={item.color}
+                onChange={(color) => update({ color })}
+              />
+            )}
+            {(item.kind === "text" || item.kind === "code") && (
               <Label className="property-field">
-                <span>{item.kind === "bezier" ? "Stroke" : "Color"}</span>
-                <div className="color-swatches">
-                  {colors.map((c) => (
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      key={c}
-                      aria-label={`Set color ${c}`}
-                      className={
-                        item.color === c
-                          ? "color-swatch chosen"
-                          : "color-swatch"
-                      }
-                      style={{ backgroundColor: c }}
-                      onClick={() => update({ color: c })}
-                    />
-                  ))}
-                  <Input
-                    className="color-picker"
-                    type="color"
-                    aria-label="Custom color"
-                    value={item.color}
-                    onChange={(e) => update({ color: e.target.value })}
-                  />
-                </div>
+                <span>Font</span>
+                <Select
+                  value={item.fontFamily}
+                  onValueChange={(fontFamily) =>
+                    update({ fontFamily: fontFamily as FontFamily })
+                  }
+                >
+                  <SelectTrigger aria-label="Font family">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Object.entries(fonts).map(([key, f]) => (
+                      <SelectItem key={key} value={key}>
+                        <span style={{ fontFamily: f.family }}>{f.label}</span>
+                        {f.tag && (
+                          <span className="ml-1.5 text-[10px] text-muted-foreground">
+                            · {f.tag}
+                          </span>
+                        )}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </Label>
             )}
             {item.kind === "text" && (

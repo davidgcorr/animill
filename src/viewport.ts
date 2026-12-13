@@ -1,4 +1,10 @@
-import type { Item, Point } from "./model";
+import { liteAdaptor } from "mathjax-full/js/adaptors/liteAdaptor";
+import { RegisterHTMLHandler } from "mathjax-full/js/handlers/html";
+import { TeX } from "mathjax-full/js/input/tex";
+import { AllPackages } from "mathjax-full/js/input/tex/AllPackages";
+import { mathjax } from "mathjax-full/js/mathjax";
+import { SVG as MathJaxSVG } from "mathjax-full/js/output/svg";
+import { fonts, type Item, type Point } from "./model";
 export interface Camera {
   x: number;
   y: number;
@@ -23,7 +29,52 @@ export function zoomAt(c: Camera, zoom: number, p: Point, v: Viewport): Camera {
     y: p[1] - v.height / 2 - world[1] * next,
   };
 }
+let jaxDocument: ReturnType<typeof mathjax.document> | null = null;
+let jaxAdaptor: ReturnType<typeof liteAdaptor> | null = null;
+let latexHost: HTMLDivElement | null = null;
 let textContext: CanvasRenderingContext2D | null = null;
+const latexSizeCache = new Map<string, { width: number; height: number }>();
+
+function measureLatex(tex: string, fontSize: number) {
+  const key = `${fontSize}::${tex}`;
+  const cached = latexSizeCache.get(key);
+  if (cached) return cached;
+  try {
+    if (!jaxDocument || !jaxAdaptor) {
+      jaxAdaptor = liteAdaptor();
+      RegisterHTMLHandler(jaxAdaptor);
+      jaxDocument = mathjax.document("", {
+        InputJax: new TeX({ packages: AllPackages }),
+        OutputJax: new MathJaxSVG({ fontCache: "local" }),
+      });
+    }
+    const cleanTex = (tex || "\\quad").replace(/\{\{|\}\}/g, "");
+    const svg = jaxAdaptor.innerHTML(jaxDocument.convert(cleanTex, {}));
+    if (!latexHost) {
+      latexHost = document.createElement("div");
+      latexHost.style.cssText =
+        "position:fixed;left:-99999px;top:-99999px;visibility:hidden;pointer-events:none;";
+      document.body.appendChild(latexHost);
+    }
+    latexHost.style.fontSize = `${fontSize}px`;
+    latexHost.innerHTML = svg;
+    const svgRoot = latexHost.querySelector("svg");
+    if (!svgRoot) throw new Error("Invalid LaTeX SVG");
+    const size = {
+      width: Math.max(16, svgRoot.width.baseVal.value),
+      height: Math.max(16, svgRoot.height.baseVal.value),
+    };
+    if (latexSizeCache.size > 200) latexSizeCache.clear();
+    latexSizeCache.set(key, size);
+    return size;
+  } catch {
+    return {
+      width: Math.max(80, Math.min(1400, tex.length * fontSize * 0.43)),
+      height: fontSize * 2,
+    };
+  }
+}
+
 export function naturalBounds(i: Item) {
   if (i.kind === "shape")
     return {
@@ -35,8 +86,9 @@ export function naturalBounds(i: Item) {
   if (i.kind === "text") {
     textContext ??= document.createElement("canvas").getContext("2d");
     const lines = i.content.split("\n");
+    const family = fonts[i.fontFamily]?.family ?? "sans-serif";
     if (textContext)
-      textContext.font = `${i.fontWeight} ${i.fontSize}px sans-serif`;
+      textContext.font = `${i.fontWeight} ${i.fontSize}px ${family}`;
     const width = Math.max(
       16,
       ...lines.map(
@@ -58,17 +110,16 @@ export function naturalBounds(i: Item) {
       height: Math.max(...ys) - Math.min(...ys) + 24,
     };
   }
+  if (i.kind === "latex") {
+    const { width, height } = measureLatex(i.content, i.fontSize);
+    return { x: -width / 2, y: -height / 2, width, height };
+  }
   const width =
-    i.kind === "code"
-      ? Math.max(1, ...i.content.split("\n").map((l) => l.length)) *
-          i.fontSize *
-          0.61 +
-        60
-      : Math.max(80, Math.min(1400, i.content.length * i.fontSize * 0.43));
-  const height =
-    i.kind === "code"
-      ? i.content.split("\n").length * i.fontSize * 1.5 + 60
-      : i.fontSize * 2;
+    Math.max(1, ...i.content.split("\n").map((l) => l.length)) *
+      i.fontSize *
+      0.61 +
+    60;
+  const height = i.content.split("\n").length * i.fontSize * 1.5 + 60;
   return { x: -width / 2, y: -height / 2, width, height };
 }
 export function itemBounds(i: Item) {
@@ -103,28 +154,38 @@ export function resizeItem(i: Item, corner: number, delta: Point): Item {
     y: i.y + anchor[1] * (1 - ratio),
   };
 }
-export function fitCamera(items: Item[], v: Viewport): Camera {
+export function itemsBoundingBox(items: Item[], padding = 0) {
   const visible = items.filter((i) => !i.hidden);
-  if (!visible.length) return { x: 0, y: 0, zoom: 1 };
+  if (!visible.length) return null;
   const bounds = visible.map((i) => {
     const b = itemBounds(i);
     return { ...b, x: b.x + i.x, y: b.y + i.y };
   });
-  const left = Math.min(...bounds.map((b) => b.x)),
-    right = Math.max(...bounds.map((b) => b.x + b.width)),
-    top = Math.min(...bounds.map((b) => b.y)),
-    bottom = Math.max(...bounds.map((b) => b.y + b.height));
+  const left = Math.min(...bounds.map((b) => b.x)) - padding,
+    right = Math.max(...bounds.map((b) => b.x + b.width)) + padding,
+    top = Math.min(...bounds.map((b) => b.y)) - padding,
+    bottom = Math.max(...bounds.map((b) => b.y + b.height)) + padding;
+  return {
+    x: left,
+    y: top,
+    width: Math.max(16, right - left),
+    height: Math.max(16, bottom - top),
+  };
+}
+export function fitCamera(items: Item[], v: Viewport): Camera {
+  const box = itemsBoundingBox(items);
+  if (!box) return { x: 0, y: 0, zoom: 1 };
   const zoom = Math.max(
     0.1,
     Math.min(
       1.2,
-      (v.width - 200) / (right - left),
-      (v.height - 260) / (bottom - top),
+      (v.width - 200) / box.width,
+      (v.height - 260) / box.height,
     ),
   );
   return {
-    x: (-(left + right) / 2) * zoom,
-    y: (-(top + bottom) / 2) * zoom,
+    x: (-(box.x + box.width / 2)) * zoom,
+    y: (-(box.y + box.height / 2)) * zoom,
     zoom,
   };
 }

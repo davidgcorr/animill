@@ -310,3 +310,168 @@ test("exports MP4 when the browser encoder supports it, or offers a clear WebM f
   expect(info).toMatchObject({ width: 640, height: 360 });
   expect(info.duration).toBeCloseTo(1, 1);
 });
+
+test("supports box selection, tight selection GIF export, and iframe export", async ({
+  page,
+}) => {
+  const twoItems: Document = {
+    version: 3,
+    name: "Selection & iframe",
+    background: "#ffffff",
+    duration: 1,
+    items: [
+      {
+        ...newItem("shape"),
+        id: "shape-a",
+        x: -120,
+        y: 0,
+        width: 100,
+        height: 100,
+        animations: [newAnimation("selfBuild", 0, 1)],
+      },
+      {
+        ...newItem("text"),
+        id: "text-b",
+        x: 300,
+        y: 0,
+        content: "Hi",
+        animations: [newAnimation("fadeIn", 0, 1)],
+      },
+    ],
+  };
+  await importFixture(page, twoItems);
+  // Box-select only the first shape on the left.
+  const shapeBox = await page
+    .locator('[data-object-id="shape-a"] .object-hit')
+    .boundingBox();
+  await page.mouse.move(shapeBox!.x - 25, shapeBox!.y - 25);
+  await page.mouse.down();
+  await page.mouse.move(
+    shapeBox!.x + shapeBox!.width + 25,
+    shapeBox!.y + shapeBox!.height + 25,
+    { steps: 4 },
+  );
+  await page.mouse.up();
+  await expect(
+    page.locator('[data-object-id="shape-a"] .object-hit.selected'),
+  ).toHaveCount(1);
+  await expect(
+    page.locator('[data-object-id="text-b"] .object-hit.selected'),
+  ).toHaveCount(0);
+
+  // Exporting GIF with selection uses tight square bounding box (not 16:9).
+  await page.getByRole("button", { name: "Export GIF", exact: true }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Export framing" }),
+  ).toContainText("Selected object");
+  await expect(page.locator(".export-summary")).toContainText("640 × 640");
+  await page.getByRole("combobox", { name: "Export frame rate" }).click();
+  await page.getByRole("option", { name: "10 fps", exact: true }).click();
+  const downloadedGif = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Export GIF", exact: true })
+    .last()
+    .click();
+  const gifFile = await downloadedGif;
+  const gifBytes = await readFile((await gifFile.path())!);
+  const parsedGif = parseGIF(
+    gifBytes.buffer.slice(
+      gifBytes.byteOffset,
+      gifBytes.byteOffset + gifBytes.byteLength,
+    ),
+  );
+  expect(parsedGif.lsd.width).toBe(640);
+  expect(parsedGif.lsd.height).toBe(640);
+
+  // Export iframe embed code and HTML download.
+  await page.getByRole("button", { name: "Export iframe", exact: true }).click();
+  await page.getByRole("combobox", { name: "Export frame rate" }).click();
+  await page.getByRole("option", { name: "10 fps", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Generate iframe", exact: true })
+    .click();
+  const embedArea = page.getByLabel("iframe embed code", { exact: true });
+  await expect(embedArea).toBeVisible();
+  await expect(embedArea).toHaveValue(/<iframe srcdoc="/);
+  const downloadedHtml = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Download .html", exact: true })
+    .click();
+  const htmlFile = await downloadedHtml;
+  expect(htmlFile.suggestedFilename()).toBe("Selection & iframe.html");
+});
+
+test("fits LaTeX bounding boxes, supports 5 fonts, dynamic color spaces, and shape self-build", async ({
+  page,
+}) => {
+  await page.goto("/");
+  // Check LaTeX bounding box fits compact fraction tightly (not string-length * 0.43).
+  const latexDoc: Document = {
+    version: 3,
+    name: "LaTeX & Fonts",
+    background: "#ffffff",
+    duration: 2,
+    items: [
+      {
+        ...newItem("latex"),
+        id: "tex-1",
+        content: "\\frac{a}{b}",
+        fontSize: 48,
+        animations: [newAnimation("fadeIn", 0, 1)],
+      },
+      {
+        ...newItem("shape"),
+        id: "shape-1",
+        x: 200,
+        y: 0,
+        width: 140,
+        height: 100,
+        animations: [newAnimation("selfBuild", 0, 2)],
+      },
+    ],
+  };
+  await importFixture(page, latexDoc);
+  const texRect = page.locator('[data-object-id="tex-1"] .object-hit');
+  const widthAttr = Number(await texRect.getAttribute("width"));
+  const heightAttr = Number(await texRect.getAttribute("height"));
+  expect(widthAttr).toBeLessThan(120);
+  expect(heightAttr).toBeGreaterThan(50);
+
+  // Check shape self-build animates progressively.
+  await scrub(page, 0);
+  await expect.poll(() => ink(page)).toBe(0);
+  await scrub(page, 0.3);
+  await expect.poll(() => ink(page)).toBeGreaterThan(0);
+  const atMid = await ink(page);
+  await scrub(page, 0.99);
+  await expect.poll(() => ink(page)).toBeGreaterThan(atMid);
+
+  // Add text, choose handwritten Caveat font, and test dynamic color space.
+  await page
+    .getByRole("toolbar", { name: "Creation tools" })
+    .getByRole("button", { name: "Add text", exact: true })
+    .click();
+  await page.getByRole("combobox", { name: "Font family" }).click();
+  await expect(page.getByRole("option")).toHaveCount(5);
+  await page.getByRole("option", { name: /Caveat/ }).click();
+  await expect(
+    page.getByRole("combobox", { name: "Font family" }),
+  ).toContainText("Caveat");
+
+  // Choosing a blue color updates the nearby swatches to non-grayscale colors.
+  await page.getByLabel("Custom color", { exact: true }).fill("#3b82f6");
+  const firstSwatchBg = await page
+    .locator(".color-swatch")
+    .first()
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(firstSwatchBg).not.toMatch(/rgb\((\d+), \1, \1\)/);
+
+  // Code element has the same color swatches for Background, Stroke, and Text color.
+  await page
+    .getByRole("toolbar", { name: "Creation tools" })
+    .getByRole("button", { name: "Add code", exact: true })
+    .click();
+  await expect(
+    page.locator(".appearance-inspector .color-swatches"),
+  ).toHaveCount(3);
+});

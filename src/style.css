@@ -122,6 +122,11 @@ body {
   stroke: #898989;
   pointer-events: none;
 }
+.selection-marquee {
+  fill: rgba(59, 130, 246, 0.08);
+  stroke: rgba(59, 130, 246, 0.75);
+  pointer-events: none;
+}
 .handles line {
   stroke: #a3a3a3;
   stroke-width: 1;

@@ -2,7 +2,20 @@ export type Kind = "code" | "latex" | "bezier" | "text" | "shape";
 export type ShapeKind = "rectangle" | "ellipse" | "triangle";
 export type Point = [number, number];
 export type AnimationType =
-  "fadeIn" | "riseIn" | "typeIn" | "typeOut" | "drawIn" | "fadeOut" | "pulse";
+  | "fadeIn"
+  | "riseIn"
+  | "typeIn"
+  | "typeOut"
+  | "drawIn"
+  | "selfBuild"
+  | "fadeOut"
+  | "pulse";
+export type FontFamily =
+  | "inter"
+  | "space-grotesk"
+  | "playfair"
+  | "jetbrains-mono"
+  | "caveat";
 export type ColorScheme = "paper" | "midnight" | "solarized" | "plain";
 export interface Animation {
   id: string;
@@ -31,6 +44,7 @@ export interface Item {
   width: number;
   height: number;
   radius: number;
+  fontFamily: FontFamily;
   fontWeight: 400 | 500 | 600 | 700;
   textAlign: "left" | "center" | "right";
 }
@@ -99,12 +113,36 @@ export const schemes = {
     type: "#34343e",
   },
 };
+export const fonts: Record<
+  FontFamily,
+  { label: string; family: string; tag?: string }
+> = {
+  inter: { label: "Inter", family: '"Inter", sans-serif' },
+  "space-grotesk": {
+    label: "Space Grotesk",
+    family: '"Space Grotesk", sans-serif',
+  },
+  playfair: {
+    label: "Playfair Display",
+    family: '"Playfair Display", serif',
+  },
+  "jetbrains-mono": {
+    label: "JetBrains Mono",
+    family: '"JetBrains Mono", monospace',
+  },
+  caveat: {
+    label: "Caveat",
+    family: '"Caveat", cursive',
+    tag: "Handwritten",
+  },
+};
 export const animationLabels: Record<AnimationType, string> = {
   fadeIn: "Fade in",
   riseIn: "Rise in",
   typeIn: "Type in",
   typeOut: "Type out",
   drawIn: "Draw in",
+  selfBuild: "Self-build",
   fadeOut: "Fade out",
   pulse: "Pulse",
 };
@@ -116,7 +154,9 @@ export function animationTypes(kind: Kind): AnimationType[] {
       ? (["typeIn", "typeOut"] as const)
       : kind === "bezier"
         ? (["drawIn"] as const)
-        : []),
+        : kind === "shape"
+          ? (["selfBuild"] as const)
+          : []),
     "fadeOut",
     "pulse",
   ];
@@ -175,6 +215,7 @@ export function newItem(kind: Kind): Item {
     width: 220,
     height: 140,
     radius: 12,
+    fontFamily: kind === "code" ? "jetbrains-mono" : "inter",
     fontWeight: 400,
     textAlign: "left",
     animations: [
@@ -258,10 +299,11 @@ export function validateDocument(value: unknown): Document {
         width: 220,
         height: 140,
         radius: 12,
+        fontFamily: entry.kind === "code" ? "jetbrains-mono" : "inter",
         fontWeight: 400,
         textAlign: "left",
       };
-      if (raw.version === 3) return entry;
+      if (raw.version === 3) return { fontFamily: additions.fontFamily, ...entry };
       if (raw.version === 2) return { ...additions, ...entry };
       if (
         !entry ||
@@ -323,6 +365,7 @@ export function validateDocument(value: unknown): Document {
       i.strokeWidth < 0 ||
       i.strokeWidth > 12 ||
       !["rectangle", "ellipse", "triangle"].includes(i.shape) ||
+      !Object.hasOwn(fonts, i.fontFamily) ||
       ![400, 500, 600, 700].includes(i.fontWeight) ||
       !["left", "center", "right"].includes(i.textAlign) ||
       ![i.width, i.height, i.radius].every(finite) ||

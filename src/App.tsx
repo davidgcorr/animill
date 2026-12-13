@@ -5,6 +5,7 @@ import {
   ArrowUpFromLine,
   Check,
   ChevronDown,
+  CodeXml,
   HelpCircle,
   Image,
   Maximize2,
@@ -76,7 +77,13 @@ import {
 
 export default function App() {
   const [doc, setDoc] = useState(loadDocument),
-    [selected, setSelected] = useState<string | null>(null),
+    [selectedIds, setSelectedIds] = useState<string[]>([]),
+    [marquee, setMarquee] = useState<{
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    } | null>(null),
     [frame, setFrame] = useState(105),
     [playing, setPlaying] = useState(false),
     [loop, setLoop] = useState(false),
@@ -118,6 +125,8 @@ export default function App() {
   playingRef.current = playing;
   cameraRef.current = camera;
   viewportRef.current = viewport;
+  const selected = selectedIds.length === 1 ? selectedIds[0] : null;
+  const setSelected = (id: string | null) => setSelectedIds(id ? [id] : []);
   const item = doc.items.find((i) => i.id === selected);
   function commit(next: Document) {
     past.current = [...past.current.slice(-49), doc];
@@ -193,21 +202,23 @@ export default function App() {
     seek(Math.max(frame, 45));
   }
   function remove() {
-    if (item) {
-      commit({ ...doc, items: doc.items.filter((i) => i.id !== item.id) });
-      setSelected(null);
+    if (selectedIds.length > 0) {
+      const removeSet = new Set(selectedIds);
+      commit({ ...doc, items: doc.items.filter((i) => !removeSet.has(i.id)) });
+      setSelectedIds([]);
     }
   }
   function duplicate() {
-    if (item) {
-      const copy = {
-        ...item,
+    const targets = doc.items.filter((i) => selectedIds.includes(i.id));
+    if (targets.length > 0) {
+      const copies = targets.map((t) => ({
+        ...t,
         id: crypto.randomUUID(),
-        x: item.x + 30,
-        y: item.y + 30,
-      };
-      commit({ ...doc, items: [...doc.items, copy] });
-      setSelected(copy.id);
+        x: t.x + 30,
+        y: t.y + 30,
+      }));
+      commit({ ...doc, items: [...doc.items, ...copies] });
+      setSelectedIds(copies.map((c) => c.id));
     }
   }
   function newProject() {
@@ -442,12 +453,19 @@ export default function App() {
     | (
         | { type: "pan"; pointer: number; start: Point; camera: Camera }
         | {
+            type: "marquee";
+            pointer: number;
+            start: Point;
+            additive: boolean;
+            initial: string[];
+          }
+        | {
             type: "object";
             pointer: number;
             id: string;
+            ids: string[];
             start: Point;
-            x: number;
-            y: number;
+            positions: Record<string, Point>;
             point?: number;
             corner?: number;
             before: Document;
@@ -458,6 +476,25 @@ export default function App() {
   function localPoint(e: React.PointerEvent): Point {
     const rect = surface.current!.getBoundingClientRect();
     return [e.clientX - rect.left, e.clientY - rect.top];
+  }
+  function startCanvasPointer(e: React.PointerEvent) {
+    if (e.button !== 0 && e.button !== 1) return;
+    if (tool === "hand" || spaceDown.current || e.button === 1) {
+      startPan(e);
+      return;
+    }
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const start = screenToWorld(localPoint(e), cameraRef.current, viewport);
+    gesture.current = {
+      type: "marquee",
+      pointer: e.pointerId,
+      start,
+      additive: e.shiftKey,
+      initial: selectedIds,
+    };
+    setMarquee({ x: start[0], y: start[1], width: 0, height: 0 });
+    if (!e.shiftKey) setSelectedIds([]);
   }
   function startPan(e: React.PointerEvent) {
     if (e.button !== 0 && e.button !== 1) return;
@@ -470,7 +507,7 @@ export default function App() {
       camera: cameraRef.current,
     };
     setPanning(true);
-    if (!spaceDown.current && tool === "select") setSelected(null);
+    if (!spaceDown.current && tool === "select") setSelectedIds([]);
   }
   function startDrag(
     e: React.PointerEvent,
@@ -486,15 +523,34 @@ export default function App() {
     }
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
-    setSelected(i.id);
+    let activeIds: string[];
+    if (e.shiftKey && point === undefined && corner === undefined) {
+      activeIds = selectedIds.includes(i.id)
+        ? selectedIds.filter((id) => id !== i.id)
+        : [...selectedIds, i.id];
+      setSelectedIds(activeIds);
+    } else if (
+      selectedIds.includes(i.id) &&
+      point === undefined &&
+      corner === undefined
+    ) {
+      activeIds = selectedIds;
+    } else {
+      activeIds = [i.id];
+      setSelectedIds(activeIds);
+    }
     setPlaying(false);
+    const positions: Record<string, Point> = {};
+    for (const entry of doc.items) {
+      if (activeIds.includes(entry.id)) positions[entry.id] = [entry.x, entry.y];
+    }
     gesture.current = {
       type: "object",
       pointer: e.pointerId,
       id: i.id,
+      ids: activeIds,
       start: screenToWorld(localPoint(e), cameraRef.current, viewport),
-      x: i.x,
-      y: i.y,
+      positions,
       point,
       corner,
       before: doc,
@@ -512,34 +568,79 @@ export default function App() {
       return;
     }
     const p = screenToWorld(local, cameraRef.current, viewport);
-    setSaved(false);
-    const original = g.before.items.find((i) => i.id === g.id)!;
-    let moved = { ...original };
-    if (g.corner !== undefined) {
-      moved = resizeItem(original, g.corner, [
-        p[0] - g.start[0],
-        p[1] - g.start[1],
-      ]);
-    } else if (g.point !== undefined) {
-      moved.points = [...original.points];
-      moved.points[g.point] = [
-        Math.round((p[0] - original.x) / original.scale),
-        Math.round((p[1] - original.y) / original.scale),
-      ];
-    } else {
-      moved.x = Math.round(g.x + p[0] - g.start[0]);
-      moved.y = Math.round(g.y + p[1] - g.start[1]);
+    if (g.type === "marquee") {
+      const x = Math.min(g.start[0], p[0]),
+        y = Math.min(g.start[1], p[1]),
+        width = Math.abs(p[0] - g.start[0]),
+        height = Math.abs(p[1] - g.start[1]);
+      setMarquee({ x, y, width, height });
+      const hits = doc.items
+        .filter((entry) => !entry.hidden)
+        .filter((entry) => {
+          const b = itemBounds(entry);
+          const left = entry.x + b.x,
+            right = left + b.width,
+            top = entry.y + b.y,
+            bottom = top + b.height;
+          return (
+            right >= x &&
+            left <= x + width &&
+            bottom >= y &&
+            top <= y + height
+          );
+        })
+        .map((entry) => entry.id);
+      setSelectedIds(
+        g.additive ? Array.from(new Set([...g.initial, ...hits])) : hits,
+      );
+      return;
     }
-    engine.current?.updateItem(moved);
+    setSaved(false);
+    if (g.corner !== undefined || g.point !== undefined) {
+      const original = g.before.items.find((i) => i.id === g.id)!;
+      let moved = { ...original };
+      if (g.corner !== undefined) {
+        moved = resizeItem(original, g.corner, [
+          p[0] - g.start[0],
+          p[1] - g.start[1],
+        ]);
+      } else if (g.point !== undefined) {
+        moved.points = [...original.points];
+        moved.points[g.point] = [
+          Math.round((p[0] - original.x) / original.scale),
+          Math.round((p[1] - original.y) / original.scale),
+        ];
+      }
+      engine.current?.updateItem(moved);
+      setDoc((prev) => ({
+        ...prev,
+        items: prev.items.map((i) => (i.id === g.id ? moved : i)),
+      }));
+      return;
+    }
+    const dx = Math.round(p[0] - g.start[0]),
+      dy = Math.round(p[1] - g.start[1]);
+    const idSet = new Set(g.ids);
     setDoc((prev) => ({
       ...prev,
-      items: prev.items.map((i) => (i.id === g.id ? moved : i)),
+      items: prev.items.map((i) => {
+        if (!idSet.has(i.id)) return i;
+        const base = g.positions[i.id] ?? [i.x, i.y];
+        const moved = { ...i, x: base[0] + dx, y: base[1] + dy };
+        engine.current?.updateItem(moved);
+        return moved;
+      }),
     }));
   }
 
   function endPointer(e: React.PointerEvent) {
     const g = gesture.current;
     if (!g || g.pointer !== e.pointerId) return;
+    if (g.type === "marquee") {
+      gesture.current = null;
+      setMarquee(null);
+      return;
+    }
     if (g.type === "object" && g.before !== doc) {
       past.current = [...past.current.slice(-49), g.before];
       future.current = [];
@@ -578,7 +679,7 @@ export default function App() {
             backgroundSize: `${24 * camera.zoom}px ${24 * camera.zoom}px`,
             backgroundPosition: `${viewport.width / 2 + camera.x}px ${viewport.height / 2 + camera.y}px`,
           }}
-          onPointerDown={startPan}
+          onPointerDown={startCanvasPointer}
           onPointerMove={movePointer}
           onPointerUp={endPointer}
           onPointerCancel={endPointer}
@@ -597,7 +698,8 @@ export default function App() {
                 .filter((i) => !i.hidden)
                 .map((i) => {
                   const b = itemBounds(i),
-                    active = selected === i.id;
+                    active = selectedIds.includes(i.id),
+                    singleActive = selectedIds.length === 1 && active;
                   return (
                     <g
                       key={i.id}
@@ -611,7 +713,7 @@ export default function App() {
                         onPointerDown={(e) => startDrag(e, i)}
                         style={{ strokeWidth: 1 / camera.zoom }}
                       />
-                      {active && (
+                      {singleActive && (
                         <>
                           {[
                             [b.x, b.y],
@@ -669,6 +771,16 @@ export default function App() {
                     </g>
                   );
                 })}
+              {marquee && (
+                <rect
+                  className="selection-marquee"
+                  x={marquee.x}
+                  y={marquee.y}
+                  width={marquee.width}
+                  height={marquee.height}
+                  style={{ strokeWidth: 1 / camera.zoom }}
+                />
+              )}
             </g>
           </svg>
         </div>
@@ -723,6 +835,10 @@ export default function App() {
                 <Film />
                 Export video
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => openExport("iframe")}>
+                <CodeXml />
+                Export iframe
+              </DropdownMenuItem>
               <DropdownMenuItem disabled={!engineReady} onClick={exportPNG}>
                 <Image />
                 Save current view as PNG
@@ -767,6 +883,9 @@ export default function App() {
           </IconButton>
           <IconButton label="Export video" onClick={() => openExport("webm")}>
             <Film />
+          </IconButton>
+          <IconButton label="Export iframe" onClick={() => openExport("iframe")}>
+            <CodeXml />
           </IconButton>
         </Card>
         <Input
@@ -1048,6 +1167,7 @@ export default function App() {
           doc={doc}
           viewport={viewport}
           camera={camera}
+          selectedIds={selectedIds}
           download={download}
         />
         <Toaster position="top-center" />
