@@ -16,6 +16,8 @@ import {
   Undo2,
   X,
   FilePlus2,
+  Film,
+  FileImage,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -47,6 +49,8 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { IconButton } from "@/components/editor/icon-button";
 import { Inspector } from "@/components/editor/inspector";
+import { ExportDialog } from "@/components/editor/export-dialog";
+import type { ExportFormat } from "./export";
 import { ToolDock } from "@/components/editor/tool-dock";
 import { Timeline } from "@/components/editor/timeline";
 import { createEngine, type Engine } from "./engine";
@@ -79,6 +83,10 @@ export default function App() {
     [saved, setSaved] = useState(true),
     [error, setError] = useState("");
   const [engineReady, setEngineReady] = useState(false);
+  const [exportFormat, setExportFormat] = useState<ExportFormat | null>(null);
+  const [mobilePanel, setMobilePanel] = useState<"appearance" | "animation">(
+    "appearance",
+  );
   const [renderDoc, setRenderDoc] = useState(doc);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: -15, zoom: 0.85 }),
     [viewport, setViewport] = useState<Viewport>({
@@ -89,7 +97,6 @@ export default function App() {
     [spaceHeld, setSpaceHeld] = useState(false),
     [panning, setPanning] = useState(false),
     [grid, setGrid] = useState(true),
-    [toolsExpanded, setToolsExpanded] = useState(false),
     [timelineExpanded, setTimelineExpanded] = useState(false),
     [help, setHelp] = useState(false);
   const host = useRef<HTMLDivElement>(null),
@@ -116,6 +123,8 @@ export default function App() {
     past.current = [...past.current.slice(-49), doc];
     future.current = [];
     setDoc(next);
+    setRenderDoc(next);
+    setEngineReady(false);
     setSaved(false);
     refreshHistory((v) => v + 1);
     setPlaying(false);
@@ -135,6 +144,8 @@ export default function App() {
     if (next) {
       future.current.push(doc);
       setDoc(next);
+      setRenderDoc(next);
+      setEngineReady(false);
       setSaved(false);
       refreshHistory((v) => v + 1);
       setPlaying(false);
@@ -145,6 +156,8 @@ export default function App() {
     if (next) {
       past.current.push(doc);
       setDoc(next);
+      setRenderDoc(next);
+      setEngineReady(false);
       setSaved(false);
       refreshHistory((v) => v + 1);
       setPlaying(false);
@@ -207,8 +220,7 @@ export default function App() {
     const i = doc.items.find((i) => i.id === id);
     setSelected(id);
     setTool("select");
-    if (i)
-      setCamera((c) => ({ ...c, x: -i.x * c.zoom - 130, y: -i.y * c.zoom }));
+    if (i) setCamera((c) => ({ ...c, x: -i.x * c.zoom, y: -i.y * c.zoom }));
   }
   function fit() {
     setCamera(fitCamera(doc.items, viewportRef.current));
@@ -231,9 +243,7 @@ export default function App() {
     if (surface.current) observer.observe(surface.current);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
-    if (viewport.width <= 760) setToolsExpanded(false);
-  }, [viewport.width]);
+
   useEffect(() => {
     const timer = setTimeout(() => {
       if (!host.current) return;
@@ -355,6 +365,8 @@ export default function App() {
       if (e.key === "1") add("code");
       if (e.key === "2") add("latex");
       if (e.key === "3") add("bezier");
+      if (e.key === "4") add("text");
+      if (e.key === "5") add("shape");
       if (e.key.toLowerCase() === "h") setTool("hand");
       if (e.key.toLowerCase() === "v") setTool("select");
       if (e.key === "f") fit();
@@ -394,6 +406,10 @@ export default function App() {
       `${doc.name || "Untitled"}.animill.json`,
     );
     toast.success("Project exported.");
+  }
+  function openExport(format: ExportFormat) {
+    setPlaying(false);
+    setExportFormat(format);
   }
   function exportPNG() {
     engine.current?.snapshot().toBlob((blob) => {
@@ -537,7 +553,11 @@ export default function App() {
   return (
     <TooltipProvider delayDuration={350}>
       <div
-        className={"editor-app" + (timelineExpanded ? " timeline-open" : "")}
+        className={
+          "editor-app mobile-panel-" +
+          mobilePanel +
+          (timelineExpanded ? " timeline-open" : "")
+        }
       >
         <div
           ref={surface}
@@ -553,7 +573,7 @@ export default function App() {
           style={{
             backgroundColor: doc.background,
             backgroundImage: grid
-              ? "radial-gradient(circle, #c8c4d2 0.8px, transparent 0.8px)"
+              ? "radial-gradient(circle, #d4d4d4 0.8px, transparent 0.8px)"
               : "none",
             backgroundSize: `${24 * camera.zoom}px ${24 * camera.zoom}px`,
             backgroundPosition: `${viewport.width / 2 + camera.x}px ${viewport.height / 2 + camera.y}px`,
@@ -695,6 +715,14 @@ export default function App() {
                 <ArrowDownToLine />
                 Export project
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => openExport("gif")}>
+                <FileImage />
+                Export animated GIF
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => openExport("webm")}>
+                <Film />
+                Export video
+              </DropdownMenuItem>
               <DropdownMenuItem disabled={!engineReady} onClick={exportPNG}>
                 <Image />
                 Save current view as PNG
@@ -734,6 +762,12 @@ export default function App() {
           >
             <Image />
           </IconButton>
+          <IconButton label="Export GIF" onClick={() => openExport("gif")}>
+            <FileImage />
+          </IconButton>
+          <IconButton label="Export video" onClick={() => openExport("webm")}>
+            <Film />
+          </IconButton>
         </Card>
         <Input
           hidden
@@ -744,8 +778,6 @@ export default function App() {
           onChange={importProject}
         />
         <ToolDock
-          expanded={toolsExpanded}
-          setExpanded={setToolsExpanded}
           tool={tool}
           setTool={setTool}
           onAdd={add}
@@ -762,7 +794,48 @@ export default function App() {
           }
         />
         {item && (
+          <Card className="floating-panel mobile-inspector-tabs">
+            <Button
+              variant="ghost"
+              size="sm"
+              className={mobilePanel === "appearance" ? "active" : ""}
+              onClick={() => setMobilePanel("appearance")}
+            >
+              Appearance
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className={mobilePanel === "animation" ? "active" : ""}
+              onClick={() => setMobilePanel("animation")}
+            >
+              Animation
+            </Button>
+          </Card>
+        )}
+        {item && (
           <Inspector
+            section="appearance"
+            item={item}
+            update={update}
+            onClose={() => setSelected(null)}
+            onDuplicate={duplicate}
+            onDelete={remove}
+            onPreview={(start) => {
+              const target = Math.round(
+                (start ?? Math.min(0, ...item.animations.map((a) => a.start))) *
+                  30,
+              );
+              frameRef.current = target;
+              setFrame(target);
+              engine.current?.player.requestSeek(target);
+              setPlaying(true);
+            }}
+          />
+        )}
+        {item && (
+          <Inspector
+            section="animation"
             item={item}
             update={update}
             onClose={() => setSelected(null)}
@@ -785,7 +858,7 @@ export default function App() {
             <span className="empty-spark">✦</span>
             <h1>A little space for a big idea.</h1>
             <p>
-              Add some code, an equation, or a curve.
+              Add text, a shape, code, an equation, or a curve.
               <br />
               There’s room for whatever comes next.
             </p>
@@ -946,7 +1019,7 @@ export default function App() {
               </DialogDescription>
             </DialogHeader>
             {[
-              ["1 / 2 / 3", "Add code / LaTeX / curve"],
+              ["1 / 2 / 3 / 4 / 5", "Code / LaTeX / curve / text / shape"],
               ["V / H", "Select / pan tool"],
               ["Space + drag", "Pan the canvas"],
               ["Tap Space", "Play or pause"],
@@ -969,6 +1042,14 @@ export default function App() {
             <Button onClick={() => setHelp(false)}>Let’s make something</Button>
           </DialogContent>
         </Dialog>
+        <ExportDialog
+          format={exportFormat}
+          onClose={() => setExportFormat(null)}
+          doc={doc}
+          viewport={viewport}
+          camera={camera}
+          download={download}
+        />
         <Toaster position="top-center" />
       </div>
     </TooltipProvider>

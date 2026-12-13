@@ -31,6 +31,7 @@ import {
   type Item,
   type Animation,
   type ColorScheme,
+  type ShapeKind,
 } from "@/model";
 export function NumberField({
   label,
@@ -95,6 +96,7 @@ function ColorField({
 }
 export function Inspector({
   item,
+  section,
   update,
   onClose,
   onDuplicate,
@@ -102,6 +104,7 @@ export function Inspector({
   onPreview,
 }: {
   item: Item;
+  section: "appearance" | "animation";
   update: (p: Partial<Item>) => void;
   onClose: () => void;
   onDuplicate: () => void;
@@ -116,304 +119,457 @@ export function Inspector({
     });
   }
   return (
-    <Card className="floating-panel inspector" aria-label="Object properties">
+    <Card
+      className={"floating-panel inspector " + section + "-inspector"}
+      aria-label={
+        section === "appearance" ? "Object properties" : "Animation properties"
+      }
+    >
       <div className="inspector-header">
         <div className="flex items-center gap-2">
           <span className="property-dot" />
-          <span>{itemLabel(item)}</span>
+          <span>
+            {section === "appearance" ? itemLabel(item) : "Animation"}
+          </span>
         </div>
-        <IconButton label="Deselect" onClick={onClose}>
+        <IconButton
+          label={
+            section === "appearance" ? "Deselect" : "Close animation properties"
+          }
+          onClick={onClose}
+        >
           <X />
         </IconButton>
       </div>
       <div className="inspector-content">
-        {item.kind !== "bezier" && (
-          <Label className="property-field">
-            <span>
-              {item.kind === "code" ? "Code · JavaScript" : "LaTeX expression"}
-            </span>
-            <Textarea
-              aria-label={
-                item.kind === "code" ? "Code · JavaScript" : "LaTeX expression"
-              }
-              spellCheck={false}
-              rows={item.kind === "code" ? 6 : 3}
-              value={item.content}
-              onChange={(e) => update({ content: e.target.value })}
-            />
-          </Label>
-        )}
-        <Separator />
-        <div className="property-section-title">Appearance</div>
-        {item.kind === "code" ? (
+        {section === "appearance" && (
           <>
-            <Label className="property-field">
-              <span>Color scheme</span>
-              <Select
-                value={item.colorScheme}
-                onValueChange={(value) => {
-                  const colorScheme = value as ColorScheme,
-                    c = schemes[colorScheme];
-                  update({
-                    colorScheme,
-                    background: c.background,
-                    stroke: c.stroke,
-                    color: c.text,
-                  });
-                }}
-              >
-                <SelectTrigger aria-label="Color scheme">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(schemes).map(([key, c]) => (
-                    <SelectItem key={key} value={key}>
-                      <span
-                        className="scheme-dot"
-                        style={{
-                          background: c.background,
-                          borderColor: c.stroke,
-                        }}
-                      />
-                      {c.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Label>
-            <div className="property-row">
-              <ColorField
-                label="Background"
-                value={item.background}
-                onChange={(background) => update({ background })}
-              />
-              <ColorField
-                label="Stroke"
-                value={item.stroke}
-                onChange={(stroke) => update({ stroke })}
-              />
-            </div>
-            <div className="property-row">
-              <ColorField
-                label="Text color"
-                value={item.color}
-                onChange={(color) => update({ color })}
-              />
-              <NumberField
-                label="Stroke width"
-                value={item.strokeWidth}
-                min={0}
-                max={12}
-                step={0.5}
-                onChange={(strokeWidth) => update({ strokeWidth })}
-              />
-            </div>
-          </>
-        ) : (
-          <Label className="property-field">
-            <span>{item.kind === "bezier" ? "Stroke" : "Color"}</span>
-            <div className="color-swatches">
-              {colors.map((c) => (
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  key={c}
-                  aria-label={`Set color ${c}`}
-                  className={
-                    item.color === c ? "color-swatch chosen" : "color-swatch"
+            {["code", "latex", "text"].includes(item.kind) && (
+              <Label className="property-field">
+                <span>
+                  {item.kind === "code"
+                    ? "Code · JavaScript"
+                    : item.kind === "text"
+                      ? "Text content"
+                      : "LaTeX expression"}
+                </span>
+                <Textarea
+                  aria-label={
+                    item.kind === "code"
+                      ? "Code · JavaScript"
+                      : item.kind === "text"
+                        ? "Text content"
+                        : "LaTeX expression"
                   }
-                  style={{ backgroundColor: c }}
-                  onClick={() => update({ color: c })}
+                  spellCheck={false}
+                  rows={item.kind === "code" ? 6 : 3}
+                  value={item.content}
+                  onChange={(e) => update({ content: e.target.value })}
                 />
-              ))}
-              <Input
-                className="color-picker"
-                type="color"
-                aria-label="Custom color"
-                value={item.color}
-                onChange={(e) => update({ color: e.target.value })}
-              />
-            </div>
-          </Label>
-        )}
-        {item.kind === "bezier" ? (
-          <>
-            <NumberField
-              label="Stroke width"
-              value={item.lineWidth}
-              min={1}
-              max={30}
-              onChange={(lineWidth) => update({ lineWidth })}
-            />
-            <p className="property-hint">
-              <Spline size={13} />
-              Drag the curve handles to change its shape.
+              </Label>
+            )}
+            <Separator />
+            <div className="property-section-title">Appearance</div>
+            {item.kind === "shape" ? (
+              <>
+                <Label className="property-field">
+                  <span>Shape</span>
+                  <Select
+                    value={item.shape}
+                    onValueChange={(shape) =>
+                      update({ shape: shape as ShapeKind })
+                    }
+                  >
+                    <SelectTrigger aria-label="Shape">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="rectangle">Rectangle</SelectItem>
+                      <SelectItem value="ellipse">Ellipse</SelectItem>
+                      <SelectItem value="triangle">Triangle</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Label>
+                <div className="property-row">
+                  <ColorField
+                    label="Fill"
+                    value={item.background}
+                    onChange={(background) => update({ background })}
+                  />
+                  <ColorField
+                    label="Stroke"
+                    value={item.stroke}
+                    onChange={(stroke) => update({ stroke })}
+                  />
+                </div>
+                <NumberField
+                  label="Stroke width"
+                  min={0}
+                  max={12}
+                  step={0.5}
+                  value={item.strokeWidth}
+                  onChange={(strokeWidth) => update({ strokeWidth })}
+                />
+                <div className="property-row">
+                  <NumberField
+                    label="Width"
+                    min={8}
+                    max={2400}
+                    value={item.width}
+                    onChange={(width) => update({ width })}
+                  />
+                  <NumberField
+                    label="Height"
+                    min={8}
+                    max={2400}
+                    value={item.height}
+                    onChange={(height) => update({ height })}
+                  />
+                </div>
+                {item.shape === "rectangle" && (
+                  <NumberField
+                    label="Corner radius"
+                    min={0}
+                    max={120}
+                    value={item.radius}
+                    onChange={(radius) => update({ radius })}
+                  />
+                )}
+              </>
+            ) : item.kind === "code" ? (
+              <>
+                <Label className="property-field">
+                  <span>Color scheme</span>
+                  <Select
+                    value={item.colorScheme}
+                    onValueChange={(value) => {
+                      const colorScheme = value as ColorScheme,
+                        c = schemes[colorScheme];
+                      update({
+                        colorScheme,
+                        background: c.background,
+                        stroke: c.stroke,
+                        color: c.text,
+                      });
+                    }}
+                  >
+                    <SelectTrigger aria-label="Color scheme">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(schemes).map(([key, c]) => (
+                        <SelectItem key={key} value={key}>
+                          <span
+                            className="scheme-dot"
+                            style={{
+                              background: c.background,
+                              borderColor: c.stroke,
+                            }}
+                          />
+                          {c.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Label>
+                <div className="property-row">
+                  <ColorField
+                    label="Background"
+                    value={item.background}
+                    onChange={(background) => update({ background })}
+                  />
+                  <ColorField
+                    label="Stroke"
+                    value={item.stroke}
+                    onChange={(stroke) => update({ stroke })}
+                  />
+                </div>
+                <div className="property-row">
+                  <ColorField
+                    label="Text color"
+                    value={item.color}
+                    onChange={(color) => update({ color })}
+                  />
+                  <NumberField
+                    label="Stroke width"
+                    value={item.strokeWidth}
+                    min={0}
+                    max={12}
+                    step={0.5}
+                    onChange={(strokeWidth) => update({ strokeWidth })}
+                  />
+                </div>
+              </>
+            ) : (
+              <Label className="property-field">
+                <span>{item.kind === "bezier" ? "Stroke" : "Color"}</span>
+                <div className="color-swatches">
+                  {colors.map((c) => (
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      key={c}
+                      aria-label={`Set color ${c}`}
+                      className={
+                        item.color === c
+                          ? "color-swatch chosen"
+                          : "color-swatch"
+                      }
+                      style={{ backgroundColor: c }}
+                      onClick={() => update({ color: c })}
+                    />
+                  ))}
+                  <Input
+                    className="color-picker"
+                    type="color"
+                    aria-label="Custom color"
+                    value={item.color}
+                    onChange={(e) => update({ color: e.target.value })}
+                  />
+                </div>
+              </Label>
+            )}
+            {item.kind === "text" && (
+              <div className="property-row">
+                <Label className="property-field">
+                  <span>Weight</span>
+                  <Select
+                    value={String(item.fontWeight)}
+                    onValueChange={(value) =>
+                      update({
+                        fontWeight: Number(value) as Item["fontWeight"],
+                      })
+                    }
+                  >
+                    <SelectTrigger aria-label="Font weight">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[400, 500, 600, 700].map((weight) => (
+                        <SelectItem key={weight} value={String(weight)}>
+                          {weight === 400
+                            ? "Regular"
+                            : weight === 500
+                              ? "Medium"
+                              : weight === 600
+                                ? "Semibold"
+                                : "Bold"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Label>
+                <Label className="property-field">
+                  <span>Alignment</span>
+                  <Select
+                    value={item.textAlign}
+                    onValueChange={(textAlign) =>
+                      update({ textAlign: textAlign as Item["textAlign"] })
+                    }
+                  >
+                    <SelectTrigger aria-label="Text alignment">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="left">Left</SelectItem>
+                      <SelectItem value="center">Center</SelectItem>
+                      <SelectItem value="right">Right</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </Label>
+              </div>
+            )}
+            {item.kind === "bezier" ? (
+              <>
+                <NumberField
+                  label="Stroke width"
+                  value={item.lineWidth}
+                  min={1}
+                  max={30}
+                  onChange={(lineWidth) => update({ lineWidth })}
+                />
+                <p className="property-hint">
+                  <Spline size={13} />
+                  Drag the curve handles to change its shape.
+                </p>
+              </>
+            ) : item.kind !== "shape" ? (
+              <Label className="property-field">
+                <span>
+                  Font size
+                  <span className="float-right tabular-nums">
+                    {item.fontSize}px
+                  </span>
+                </span>
+                <Slider
+                  aria-label="Font size"
+                  min={8}
+                  max={120}
+                  step={1}
+                  value={[item.fontSize]}
+                  onValueChange={([fontSize]) => update({ fontSize })}
+                />
+              </Label>
+            ) : null}
+            <p className="property-hint resize-hint">
+              Drag any corner to resize. Drag the object to move.
             </p>
           </>
-        ) : (
-          <Label className="property-field">
-            <span>
-              Font size
-              <span className="float-right tabular-nums">
-                {item.fontSize}px
-              </span>
-            </span>
-            <Slider
-              aria-label="Font size"
-              min={8}
-              max={120}
-              step={1}
-              value={[item.fontSize]}
-              onValueChange={([fontSize]) => update({ fontSize })}
-            />
-          </Label>
         )}
-        <p className="property-hint resize-hint">
-          Drag any corner to resize. Drag the object to move.
-        </p>
-        <Separator />
-        <div className="animation-section-heading">
-          <span>
-            Animations{" "}
-            <span className="animation-count">{item.animations.length}</span>
-          </span>
+        {section === "animation" && (
+          <>
+            <div className="animation-section-heading">
+              <span>
+                Animations{" "}
+                <span className="animation-count">
+                  {item.animations.length}
+                </span>
+              </span>
+              <IconButton
+                label="Preview all animations"
+                onClick={() => onPreview()}
+              >
+                <Play />
+              </IconButton>
+            </div>
+            <div className="animation-list">
+              {item.animations.map((a, index) => (
+                <div
+                  key={a.id}
+                  className="animation-card"
+                  role="group"
+                  aria-label={`Animation ${index + 1}`}
+                >
+                  <div className="animation-card-header">
+                    <span className="animation-index">
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <Select
+                      value={a.type}
+                      onValueChange={(type) =>
+                        updateAnimation(a.id, {
+                          type: type as Animation["type"],
+                        })
+                      }
+                    >
+                      <SelectTrigger aria-label={`Animation ${index + 1} type`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {animationTypes(item.kind).map((type) => (
+                          <SelectItem key={type} value={type}>
+                            {animationLabels[type]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <IconButton
+                      label={`Preview animation ${index + 1}`}
+                      onClick={() => onPreview(a.start)}
+                    >
+                      <Play />
+                    </IconButton>
+                    <IconButton
+                      label={`Remove animation ${index + 1}`}
+                      onClick={() =>
+                        update({
+                          animations: item.animations.filter(
+                            (animation) => animation.id !== a.id,
+                          ),
+                        })
+                      }
+                    >
+                      <X />
+                    </IconButton>
+                  </div>
+                  <div className="property-row">
+                    <NumberField
+                      label="Start (s)"
+                      value={a.start}
+                      min={0}
+                      max={60 - a.duration}
+                      step={0.1}
+                      onChange={(start) => updateAnimation(a.id, { start })}
+                    />
+                    <NumberField
+                      label="Duration (s)"
+                      value={a.duration}
+                      min={0.1}
+                      max={60 - a.start}
+                      step={0.1}
+                      onChange={(duration) =>
+                        updateAnimation(a.id, { duration })
+                      }
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+            {item.animations.length === 0 && (
+              <p className="property-hint mb-3">
+                No animations yet. Your object stays visible.
+              </p>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="add-animation"
+                  disabled={item.animations.length >= 50}
+                  aria-label="Add animation"
+                >
+                  <Plus className="size-3" />
+                  Add animation
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start">
+                {animationTypes(item.kind).map((type) => (
+                  <DropdownMenuItem
+                    key={type}
+                    onClick={() => {
+                      const start = Math.min(
+                        59.9,
+                        Math.round((animationEnd(item) + 0.2) * 10) / 10,
+                      );
+                      update({
+                        animations: [
+                          ...item.animations,
+                          newAnimation(
+                            type,
+                            start,
+                            Math.min(1.2, +(60 - start).toFixed(2)),
+                          ),
+                        ],
+                      });
+                    }}
+                  >
+                    {animationLabels[type]}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <p className="property-hint animation-hint">
+              Set a start time for each effect. Overlap effects to combine them.
+            </p>
+          </>
+        )}
+      </div>
+      {section === "appearance" && (
+        <div className="inspector-footer">
+          <IconButton label="Duplicate object" onClick={onDuplicate}>
+            <Copy />
+          </IconButton>
+          <span>Changes save automatically</span>
           <IconButton
-            label="Preview all animations"
-            onClick={() => onPreview()}
+            label="Delete object"
+            className="text-destructive"
+            onClick={onDelete}
           >
-            <Play />
+            <Trash2 />
           </IconButton>
         </div>
-        <div className="animation-list">
-          {item.animations.map((a, index) => (
-            <div
-              key={a.id}
-              className="animation-card"
-              role="group"
-              aria-label={`Animation ${index + 1}`}
-            >
-              <div className="animation-card-header">
-                <span className="animation-index">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <Select
-                  value={a.type}
-                  onValueChange={(type) =>
-                    updateAnimation(a.id, { type: type as Animation["type"] })
-                  }
-                >
-                  <SelectTrigger aria-label={`Animation ${index + 1} type`}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {animationTypes(item.kind).map((type) => (
-                      <SelectItem key={type} value={type}>
-                        {animationLabels[type]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <IconButton
-                  label={`Preview animation ${index + 1}`}
-                  onClick={() => onPreview(a.start)}
-                >
-                  <Play />
-                </IconButton>
-                <IconButton
-                  label={`Remove animation ${index + 1}`}
-                  onClick={() =>
-                    update({
-                      animations: item.animations.filter(
-                        (animation) => animation.id !== a.id,
-                      ),
-                    })
-                  }
-                >
-                  <X />
-                </IconButton>
-              </div>
-              <div className="property-row">
-                <NumberField
-                  label="Start (s)"
-                  value={a.start}
-                  min={0}
-                  max={60 - a.duration}
-                  step={0.1}
-                  onChange={(start) => updateAnimation(a.id, { start })}
-                />
-                <NumberField
-                  label="Duration (s)"
-                  value={a.duration}
-                  min={0.1}
-                  max={60 - a.start}
-                  step={0.1}
-                  onChange={(duration) => updateAnimation(a.id, { duration })}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-        {item.animations.length === 0 && (
-          <p className="property-hint mb-3">
-            No animations yet. Your object stays visible.
-          </p>
-        )}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="outline"
-              size="sm"
-              className="add-animation"
-              disabled={item.animations.length >= 50}
-              aria-label="Add animation"
-            >
-              <Plus className="size-3" />
-              Add animation
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {animationTypes(item.kind).map((type) => (
-              <DropdownMenuItem
-                key={type}
-                onClick={() => {
-                  const start = Math.min(
-                    59.9,
-                    Math.round((animationEnd(item) + 0.2) * 10) / 10,
-                  );
-                  update({
-                    animations: [
-                      ...item.animations,
-                      newAnimation(
-                        type,
-                        start,
-                        Math.min(1.2, +(60 - start).toFixed(2)),
-                      ),
-                    ],
-                  });
-                }}
-              >
-                {animationLabels[type]}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <p className="property-hint animation-hint">
-          Set a start time for each effect. Overlap effects to combine them.
-        </p>
-      </div>
-      <div className="inspector-footer">
-        <IconButton label="Duplicate object" onClick={onDuplicate}>
-          <Copy />
-        </IconButton>
-        <span>Changes save automatically</span>
-        <IconButton
-          label="Delete object"
-          className="text-destructive"
-          onClick={onDelete}
-        >
-          <Trash2 />
-        </IconButton>
-      </div>
+      )}
     </Card>
   );
 }

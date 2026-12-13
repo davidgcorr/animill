@@ -6,7 +6,12 @@ import {
   type Item,
   type Kind,
 } from "../src/model";
-function fixture(kind: Kind = "code", patch: Partial<Item> = {}): Document {
+// Exercise migration of existing v2 project files throughout the editing tests.
+type ProjectFixture = Omit<Document, "version"> & { version: 2 };
+function fixture(
+  kind: Kind = "code",
+  patch: Partial<Item> = {},
+): ProjectFixture {
   return {
     version: 2,
     name: "Animation test",
@@ -30,19 +35,19 @@ function fixture(kind: Kind = "code", patch: Partial<Item> = {}): Document {
     ],
   };
 }
-async function importFixture(page: Page, doc: Document) {
+async function importFixture(page: Page, doc: ProjectFixture) {
   await page.goto("/");
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "project.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(doc)),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "project.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(doc)),
+  });
   await expect(page.getByRole("textbox", { name: "Project name" })).toHaveValue(
     doc.name,
   );
-  await expect(page.locator("canvas")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Export PNG", exact: true }),
+  ).toBeEnabled();
 }
 async function selectOnly(page: Page) {
   await page.locator(".object-hit").click();
@@ -210,13 +215,11 @@ test("code appearance changes render and migrate old project animation settings"
     ],
   };
   await page.goto("/");
-  await page
-    .locator("input[type=file]")
-    .setInputFiles({
-      name: "legacy.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(old)),
-    });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "legacy.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(old)),
+  });
   await expect(page.getByRole("textbox", { name: "Project name" })).toHaveValue(
     "Legacy project",
   );
@@ -258,7 +261,7 @@ test("code appearance changes render and migrate old project animation settings"
   const saved = await page.evaluate(() =>
     JSON.parse(localStorage.getItem("animill-project")!),
   );
-  expect(saved.version).toBe(2);
+  expect(saved.version).toBe(3);
   expect(saved.items[0].stroke).toBe("#ff0000");
   expect(saved.items[0].strokeWidth).toBe(5);
   expect(saved.items[0].animations[0].type).toBe("typeIn");

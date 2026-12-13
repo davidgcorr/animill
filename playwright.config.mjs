@@ -3,6 +3,7 @@ const external = process.env.PLAYWRIGHT_BASE_URL;
 export default defineConfig({
   testDir: "./tests",
   fullyParallel: true,
+  workers: 3,
   use: {
     baseURL: external || "http://127.0.0.1:4173",
     viewport: { width: 1440, height: 1000 },

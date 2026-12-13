@@ -5,4 +5,5 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": new URL("./src", import.meta.url).pathname } },
   build: { chunkSizeWarningLimit: 3000 },
+  optimizeDeps: { include: ["gifenc", "mediabunny"] },
 });

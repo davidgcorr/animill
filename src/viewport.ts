@@ -23,7 +23,31 @@ export function zoomAt(c: Camera, zoom: number, p: Point, v: Viewport): Camera {
     y: p[1] - v.height / 2 - world[1] * next,
   };
 }
+let textContext: CanvasRenderingContext2D | null = null;
 export function naturalBounds(i: Item) {
+  if (i.kind === "shape")
+    return {
+      x: -i.width / 2,
+      y: -i.height / 2,
+      width: i.width,
+      height: i.height,
+    };
+  if (i.kind === "text") {
+    textContext ??= document.createElement("canvas").getContext("2d");
+    const lines = i.content.split("\n");
+    if (textContext)
+      textContext.font = `${i.fontWeight} ${i.fontSize}px sans-serif`;
+    const width = Math.max(
+      16,
+      ...lines.map(
+        (line) =>
+          textContext?.measureText(line).width ??
+          line.length * i.fontSize * 0.6,
+      ),
+    );
+    const height = Math.max(i.fontSize * 1.4, lines.length * i.fontSize * 1.4);
+    return { x: -width / 2, y: -height / 2, width, height };
+  }
   if (i.kind === "bezier") {
     const xs = i.points.map((p) => p[0]),
       ys = i.points.map((p) => p[1]);

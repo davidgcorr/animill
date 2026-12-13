@@ -1,11 +1,15 @@
 import {
   Code,
+  Circle,
+  Line,
+  Txt,
   CubicBezier,
   Latex,
   LezerHighlighter,
   Node,
   Rect,
   makeScene2D,
+  Scene2D,
 } from "@motion-canvas/2d";
 import {
   Logger,
@@ -51,16 +55,7 @@ function highlighter(scheme: ColorScheme) {
   }
   return highlighters.get(scheme)!;
 }
-export function createEngine(
-  doc: Document,
-  host: HTMLElement,
-  frame: number,
-  onFrame: (frame: number) => void,
-  onError: (message: string) => void,
-  viewport: Viewport,
-  initialCamera: Camera,
-  onReady: () => void,
-) {
+function sceneProject(doc: Document, initialCamera: Camera) {
   let camera = initialCamera;
   let world: Node | undefined;
   const nodes = new Map<string, Node>();
@@ -97,6 +92,33 @@ export function createEngine(
     versions: { core: "3.17.2", two: "3.17.2", ui: null, vitePlugin: null },
   };
   const metadata = new ProjectMetadata(project);
+  return {
+    project,
+    nodes,
+    getWorld: () => world,
+    setCamera: (next: Camera) => {
+      camera = next;
+    },
+  };
+}
+
+export function createEngine(
+  doc: Document,
+  host: HTMLElement,
+  frame: number,
+  onFrame: (frame: number) => void,
+  onError: (message: string) => void,
+  viewport: Viewport,
+  initialCamera: Camera,
+  onReady: () => void,
+) {
+  const {
+    project,
+    nodes,
+    getWorld,
+    setCamera: rememberCamera,
+  } = sceneProject(doc, initialCamera);
+
   const stage = new Stage();
   const size = new Vector2(viewport.width, viewport.height);
   const resolutionScale = Math.min(window.devicePixelRatio || 1, 2);
@@ -142,10 +164,11 @@ export function createEngine(
     player,
     canvas: stage.finalBuffer,
     setCamera(next: Camera) {
-      camera = next;
+      rememberCamera(next);
+      const world = getWorld();
       if (world) {
-        world.position([camera.x, camera.y]);
-        world.scale(camera.zoom);
+        world.position([next.x, next.y]);
+        world.scale(next.zoom);
         player.requestRender();
       }
     },
@@ -181,8 +204,109 @@ export function createEngine(
     },
   };
 }
+export async function createFrameRenderer(
+  doc: Document,
+  viewport: Viewport,
+  camera: Camera,
+  fps: number,
+  signal: AbortSignal,
+) {
+  const { project, nodes } = sceneProject(doc, camera);
+  const stage = new Stage(),
+    size = new Vector2(viewport.width, viewport.height);
+  stage.configure({ size, resolutionScale: 1, background: doc.background });
+  const player = new Player(
+    project,
+    { size, resolutionScale: 1, fps, range: [0, doc.duration] },
+    { loop: false },
+    0,
+  );
+  player.deactivate();
+  let failure: Error | undefined;
+  const cleanup = () => {
+    player.deactivate();
+    (player.playback.currentScene as Scene2D).getView().dispose();
+    project.logger.onLogged.unsubscribe(log);
+    nodes.clear();
+  };
+  const log = (entry: LogPayload) => {
+    if (entry.level === LogLevel.Error) failure = new Error(entry.message);
+  };
+  project.logger.onLogged.subscribe(log);
+  try {
+    signal.throwIfAborted();
+    await player.playback.currentScene.reset();
+    signal.throwIfAborted();
+    if (failure) throw failure;
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+  return {
+    canvas: stage.finalBuffer,
+    async render(time: number) {
+      signal.throwIfAborted();
+      for (const item of doc.items.filter((i) => !i.hidden))
+        applyFrame(nodes.get(item.id)!, item, time);
+      await stage.render(player.playback.currentScene, null);
+      if (failure) throw failure;
+      signal.throwIfAborted();
+      return stage.finalBuffer;
+    },
+    dispose() {
+      cleanup();
+    },
+  };
+}
 function makeNode(i: Item): Node {
   const props = { x: i.x, y: i.y, scale: i.scale };
+  if (i.kind === "text") {
+    const b = naturalBounds(i),
+      root = new Node(props);
+    root.add(
+      new Txt({
+        text: i.content,
+        fontFamily: "sans-serif",
+        fontSize: i.fontSize,
+        fontWeight: i.fontWeight,
+        lineHeight: i.fontSize * 1.4,
+        textAlign: i.textAlign,
+        fill: i.color,
+        width: b.width,
+        height: b.height,
+        offset: [-1, -1],
+        x: b.x,
+        y: b.y,
+      }),
+    );
+    return root;
+  }
+  if (i.kind === "shape") {
+    const appearance = {
+      ...props,
+      width: i.width,
+      height: i.height,
+      fill: i.background,
+      stroke: i.stroke,
+      lineWidth: i.strokeWidth,
+    };
+    if (i.shape === "ellipse") return new Circle(appearance);
+    if (i.shape === "triangle")
+      return new Line({
+        ...props,
+        points: [
+          [0, -i.height / 2],
+          [i.width / 2, i.height / 2],
+          [-i.width / 2, i.height / 2],
+        ],
+        closed: true,
+        fill: i.background,
+        stroke: i.stroke,
+        lineWidth: i.strokeWidth,
+        lineJoin: "round",
+      });
+    return new Rect({ ...appearance, radius: i.radius });
+  }
   if (i.kind === "bezier")
     return new CubicBezier({
       ...props,
@@ -226,12 +350,35 @@ function makeNode(i: Item): Node {
   );
   return card;
 }
+const glyphCache = new WeakMap<Latex, Node[]>();
+function latexGlyphs(latex: Latex) {
+  if (!glyphCache.has(latex)) {
+    const result: Node[] = [];
+    const visit = (node: Node) => {
+      const children = node.children();
+      if (children.length) children.forEach(visit);
+      else result.push(node);
+    };
+    latex.wrapper.children().forEach(visit);
+    glyphCache.set(latex, result);
+  }
+  return glyphCache.get(latex)!;
+}
 function applyFrame(node: Node, item: Item, time: number) {
   const state = sampleAnimations(item, time);
   node.opacity(state.opacity);
   node.position([item.x, item.y + state.offsetY]);
   node.scale(item.scale * state.scale);
   if (node instanceof CubicBezier) node.end(state.reveal);
+  if (item.kind === "latex" && node instanceof Latex) {
+    const leaves = latexGlyphs(node);
+    const count = Math.floor(leaves.length * state.typing + 1e-8);
+    leaves.forEach((glyph, index) => glyph.opacity(index < count ? 1 : 0));
+  }
+  if (item.kind === "text") {
+    const text = node.children()[0] as Txt;
+    if (text.text() !== state.code) text.text(state.code);
+  }
   if (item.kind === "code") {
     const code = node.children()[0] as Code;
     if (code.parsed() !== state.code) code.code(state.code);

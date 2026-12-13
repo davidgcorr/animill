@@ -18,6 +18,7 @@ export function sampleAnimations(item: Item, time: number) {
   const firstTyping = ordered.find(
     (a) => a.type === "typeIn" || a.type === "typeOut",
   );
+  let typing = firstTyping?.type === "typeIn" ? 0 : 1;
   if (firstTyping?.type === "typeIn") visible = 0;
   for (const a of ordered) {
     if (time < a.start) continue;
@@ -38,9 +39,11 @@ export function sampleAnimations(item: Item, time: number) {
         reveal = eased;
         break;
       case "typeIn":
+        typing = progress;
         visible = Math.floor(characters.length * progress + 1e-8);
         break;
       case "typeOut":
+        typing = 1 - progress;
         visible = Math.ceil(characters.length * (1 - progress) - 1e-8);
         break;
       case "pulse":
@@ -50,5 +53,5 @@ export function sampleAnimations(item: Item, time: number) {
   }
   // Slice Unicode code points to keep emoji and other surrogate pairs intact.
   const code = characters.slice(0, visible).join("");
-  return { opacity, offsetY, reveal, scale, code };
+  return { opacity, offsetY, reveal, scale, code, typing };
 }

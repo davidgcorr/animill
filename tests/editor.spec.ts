@@ -67,15 +67,17 @@ test("renders native Motion Canvas and plays, scrubs and loops from floating con
   await expect(page.locator(".render-error")).toHaveCount(0);
   expect(errors).toEqual([]);
 });
-test("expands icon tools and edits, duplicates, hides, undoes and persists objects", async ({
+test("uses the top toolbar and edits, duplicates, hides, undoes and persists objects", async ({
   page,
 }) => {
   await open(page);
   await expect(
     page.getByRole("button", { name: "Add code", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Expand tools" }).click();
-  await expect(page.locator(".tool-dock")).toHaveClass(/expanded/);
+  const toolbar = await page
+    .getByRole("toolbar", { name: "Creation tools" })
+    .boundingBox();
+  expect(toolbar!.y).toBeLessThan(60);
   await page.getByRole("button", { name: "Add code", exact: true }).click();
   await expect(page.locator("[data-object-id]")).toHaveCount(4);
   await expect(
@@ -236,7 +238,7 @@ test("keeps floating controls usable on a narrow screen and keyboard-focuses sha
   await expect(
     page.getByLabel("Object properties", { exact: true }),
   ).toBeVisible();
-  const panel = await page.locator(".inspector").boundingBox();
+  const panel = await page.locator(".appearance-inspector").boundingBox();
   expect(panel!.x).toBeGreaterThanOrEqual(0);
   expect(panel!.x + panel!.width).toBeLessThanOrEqual(390);
   await page.getByRole("button", { name: "Deselect", exact: true }).click();

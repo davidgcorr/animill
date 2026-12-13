@@ -1,4 +1,5 @@
-export type Kind = "code" | "latex" | "bezier";
+export type Kind = "code" | "latex" | "bezier" | "text" | "shape";
+export type ShapeKind = "rectangle" | "ellipse" | "triangle";
 export type Point = [number, number];
 export type AnimationType =
   "fadeIn" | "riseIn" | "typeIn" | "typeOut" | "drawIn" | "fadeOut" | "pulse";
@@ -26,34 +27,40 @@ export interface Item {
   strokeWidth: number;
   colorScheme: ColorScheme;
   animations: Animation[];
+  shape: ShapeKind;
+  width: number;
+  height: number;
+  radius: number;
+  fontWeight: 400 | 500 | 600 | 700;
+  textAlign: "left" | "center" | "right";
 }
 export interface Document {
-  version: 2;
+  version: 3;
   name: string;
   duration: number;
   background: string;
   items: Item[];
 }
 export const colors = [
-  "#6366f1",
-  "#202735",
-  "#0f9f88",
-  "#ed9d35",
-  "#e66b8b",
+  "#171717",
+  "#525252",
+  "#737373",
+  "#a3a3a3",
+  "#d4d4d4",
   "#ffffff",
 ];
 export const schemes = {
   paper: {
     label: "Paper",
-    background: "#f7f8fc",
-    stroke: "#e8eaf1",
-    text: "#202735",
-    keyword: "#8052b2",
-    string: "#44835d",
-    number: "#bd792f",
-    comment: "#9596a3",
-    variable: "#3d657b",
-    type: "#9e6d37",
+    background: "#fafafa",
+    stroke: "#e5e5e5",
+    text: "#171717",
+    keyword: "#171717",
+    string: "#525252",
+    number: "#404040",
+    comment: "#a3a3a3",
+    variable: "#404040",
+    type: "#525252",
   },
   midnight: {
     label: "Midnight",
@@ -87,7 +94,7 @@ export const schemes = {
     keyword: "#34343e",
     string: "#34343e",
     number: "#34343e",
-    comment: "#9596a3",
+    comment: "#a3a3a3",
     variable: "#34343e",
     type: "#34343e",
   },
@@ -105,7 +112,7 @@ export function animationTypes(kind: Kind): AnimationType[] {
   return [
     "fadeIn",
     "riseIn",
-    ...(kind === "code"
+    ...(["code", "latex", "text"].includes(kind)
       ? (["typeIn", "typeOut"] as const)
       : kind === "bezier"
         ? (["drawIn"] as const)
@@ -126,7 +133,11 @@ export function itemLabel(i: Item) {
     ? "Code"
     : i.kind === "latex"
       ? "LaTeX"
-      : "Bézier curve";
+      : i.kind === "text"
+        ? "Text"
+        : i.kind === "shape"
+          ? i.shape[0].toUpperCase() + i.shape.slice(1)
+          : "Bézier curve";
 }
 export function animationEnd(i: Item) {
   return Math.max(0, ...i.animations.map((a) => a.start + a.duration));
@@ -140,11 +151,13 @@ export function newItem(kind: Kind): Item {
         ? "const create = (idea) => {\n  return idea.animate();\n};"
         : kind === "latex"
           ? "B(t) = (1-t)P_0 + tP_1"
-          : "",
+          : kind === "text"
+            ? "A little idea, in motion."
+            : "",
     x: 0,
     y: 0,
     scale: 1,
-    color: kind === "bezier" ? "#6366f1" : "#202735",
+    color: "#171717",
     fontSize: kind === "code" ? 27 : 36,
     points: [
       [-230, 60],
@@ -154,19 +167,29 @@ export function newItem(kind: Kind): Item {
     ],
     lineWidth: 5,
     hidden: false,
-    background: schemes.paper.background,
-    stroke: schemes.paper.stroke,
-    strokeWidth: 1,
+    background: kind === "shape" ? "#f5f5f5" : schemes.paper.background,
+    stroke: kind === "shape" ? "#171717" : schemes.paper.stroke,
+    strokeWidth: kind === "shape" ? 1.5 : 1,
     colorScheme: "paper",
+    shape: "rectangle",
+    width: 220,
+    height: 140,
+    radius: 12,
+    fontWeight: 400,
+    textAlign: "left",
     animations: [
       newAnimation(
-        kind === "code" ? "typeIn" : kind === "bezier" ? "drawIn" : "riseIn",
+        ["code", "text", "latex"].includes(kind)
+          ? "typeIn"
+          : kind === "bezier"
+            ? "drawIn"
+            : "fadeIn",
       ),
     ],
   };
 }
 export const initial: Document = {
-  version: 2,
+  version: 3,
   name: "A little curve of inspiration",
   duration: 6,
   background: "#ffffff",
@@ -216,7 +239,7 @@ export function validateDocument(value: unknown): Document {
   const raw = value as Record<string, unknown>;
   if (
     !raw ||
-    ![1, 2].includes(raw.version as number) ||
+    ![1, 2, 3].includes(raw.version as number) ||
     typeof raw.name !== "string" ||
     !finite(raw.duration) ||
     raw.duration < 1 ||
@@ -228,9 +251,18 @@ export function validateDocument(value: unknown): Document {
     throw Error("Choose a valid Animill project file.");
   const d = {
     ...raw,
-    version: 2,
+    version: 3,
     items: raw.items.map((entry: Record<string, unknown>) => {
-      if (raw.version === 2) return entry;
+      const additions = {
+        shape: "rectangle",
+        width: 220,
+        height: 140,
+        radius: 12,
+        fontWeight: 400,
+        textAlign: "left",
+      };
+      if (raw.version === 3) return entry;
+      if (raw.version === 2) return { ...additions, ...entry };
       if (
         !entry ||
         !["fade", "rise", "draw"].includes(entry.animation as string)
@@ -238,6 +270,7 @@ export function validateDocument(value: unknown): Document {
         throw Error("This project contains invalid component settings.");
       const { name: _name, start, duration, animation, ...rest } = entry;
       return {
+        ...additions,
         ...rest,
         scale: 1,
         background: schemes.paper.background,
@@ -270,7 +303,7 @@ export function validateDocument(value: unknown): Document {
       !i ||
       typeof i.id !== "string" ||
       ids.has(i.id) ||
-      !["code", "latex", "bezier"].includes(i.kind) ||
+      !["code", "latex", "bezier", "text", "shape"].includes(i.kind) ||
       typeof i.content !== "string" ||
       i.content.length > 20000 ||
       !hex(i.color) ||
@@ -289,6 +322,16 @@ export function validateDocument(value: unknown): Document {
       i.lineWidth > 30 ||
       i.strokeWidth < 0 ||
       i.strokeWidth > 12 ||
+      !["rectangle", "ellipse", "triangle"].includes(i.shape) ||
+      ![400, 500, 600, 700].includes(i.fontWeight) ||
+      !["left", "center", "right"].includes(i.textAlign) ||
+      ![i.width, i.height, i.radius].every(finite) ||
+      i.width < 8 ||
+      i.width > 2400 ||
+      i.height < 8 ||
+      i.height > 2400 ||
+      i.radius < 0 ||
+      i.radius > 120 ||
       !Array.isArray(i.points) ||
       i.points.length !== 4 ||
       !i.points.every(
