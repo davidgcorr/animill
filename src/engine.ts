@@ -8,9 +8,6 @@ import {
   makeScene2D,
 } from "@motion-canvas/2d";
 import {
-  all,
-  delay,
-  easeInOutCubic,
   Logger,
   LogLevel,
   type LogPayload,
@@ -19,28 +16,41 @@ import {
   Stage,
   Vector2,
   createSettingsMetadata,
-  waitFor,
+  tween,
   type FullSceneDescription,
   type Project,
 } from "@motion-canvas/core";
 import { parser } from "@lezer/javascript";
 import { HighlightStyle } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
-import type { Document, Item } from "./model";
+import { schemes, type Document, type Item, type ColorScheme } from "./model";
+import { sampleAnimations } from "./animation";
+import { naturalBounds } from "./viewport";
 import type { Camera, Viewport } from "./viewport";
-Code.defaultHighlighter = new LezerHighlighter(
-  parser,
-  HighlightStyle.define([
-    { tag: tags.keyword, color: "#8052b2" },
-    { tag: tags.string, color: "#44835d" },
-    { tag: tags.number, color: "#bd792f" },
-    { tag: tags.comment, color: "#9596a3" },
-    { tag: tags.variableName, color: "#3d657b" },
-    { tag: tags.propertyName, color: "#3d657b" },
-    { tag: tags.typeName, color: "#9e6d37" },
-    { tag: tags.operator, color: "#7b7290" },
-  ]),
-);
+const highlighters = new Map<ColorScheme, LezerHighlighter>();
+function highlighter(scheme: ColorScheme) {
+  if (scheme === "plain") return null;
+  if (!highlighters.has(scheme)) {
+    const c = schemes[scheme];
+    highlighters.set(
+      scheme,
+      new LezerHighlighter(
+        parser,
+        HighlightStyle.define([
+          { tag: tags.keyword, color: c.keyword },
+          { tag: tags.string, color: c.string },
+          { tag: tags.number, color: c.number },
+          { tag: tags.comment, color: c.comment },
+          { tag: tags.variableName, color: c.variable },
+          { tag: tags.propertyName, color: c.variable },
+          { tag: tags.typeName, color: c.type },
+          { tag: tags.operator, color: c.text },
+        ]),
+      ),
+    );
+  }
+  return highlighters.get(scheme)!;
+}
 export function createEngine(
   doc: Document,
   host: HTMLElement,
@@ -49,6 +59,7 @@ export function createEngine(
   onError: (message: string) => void,
   viewport: Viewport,
   initialCamera: Camera,
+  onReady: () => void,
 ) {
   let camera = initialCamera;
   let world: Node | undefined;
@@ -58,15 +69,17 @@ export function createEngine(
     const root = new Node({ x: camera.x, y: camera.y, scale: camera.zoom });
     world = root;
     view.add(root);
-    const animations = doc.items
-      .filter((i) => !i.hidden)
-      .map((item) => {
-        const node = makeNode(item);
-        root.add(node);
-        nodes.set(item.id, node);
-        return delay(item.start, animate(node, item));
-      });
-    yield* all(waitFor(doc.duration), ...animations);
+    const visible = doc.items.filter((i) => !i.hidden);
+    for (const item of visible) {
+      const node = makeNode(item);
+      root.add(node);
+      nodes.set(item.id, node);
+      applyFrame(node, item, 0);
+    }
+    yield* tween(doc.duration, (progress) => {
+      for (const item of visible)
+        applyFrame(nodes.get(item.id)!, item, progress * doc.duration);
+    });
   });
   const project: Project = {
     get meta() {
@@ -96,13 +109,19 @@ export function createEngine(
     frame,
   );
   let disposed = false;
+  let firstRendered = false;
   const render = async () => {
     try {
-      if (!disposed)
+      if (!disposed) {
         await stage.render(
           player.playback.currentScene,
           player.playback.previousScene,
         );
+        if (!disposed && !firstRendered) {
+          firstRendered = true;
+          onReady();
+        }
+      }
     } catch (error) {
       if (!disposed)
         onError(
@@ -134,6 +153,7 @@ export function createEngine(
       const node = nodes.get(item.id);
       if (!node) return;
       node.position([item.x, item.y]);
+      node.scale(item.scale);
       if (node instanceof CubicBezier) {
         node.p0(item.points[0]);
         node.p1(item.points[1]);
@@ -162,7 +182,7 @@ export function createEngine(
   };
 }
 function makeNode(i: Item): Node {
-  const props = { x: i.x, y: i.y, opacity: i.animation === "draw" ? 1 : 0 };
+  const props = { x: i.x, y: i.y, scale: i.scale };
   if (i.kind === "bezier")
     return new CubicBezier({
       ...props,
@@ -173,50 +193,48 @@ function makeNode(i: Item): Node {
       stroke: i.color,
       lineWidth: i.lineWidth,
       lineCap: "round",
-      end: i.animation === "draw" ? 0 : 1,
     });
   if (i.kind === "latex")
     return new Latex({
       ...props,
-      opacity: 0,
       tex: i.content,
       fill: i.color,
       fontSize: i.fontSize,
     });
+  const bounds = naturalBounds(i);
   const card = new Rect({
     ...props,
-    fill: "#f7f8fc",
-    stroke: "#e8eaf1",
-    lineWidth: 1,
-    radius: 14,
-    padding: 30,
-    layout: true,
+    width: bounds.width,
+    height: bounds.height,
+    fill: i.background,
+    stroke: i.stroke,
+    lineWidth: i.strokeWidth,
+    radius: 10,
   });
   card.add(
     new Code({
-      code: i.animation === "draw" ? "" : i.content,
+      code: i.content,
       fontSize: i.fontSize,
       fontFamily: "monospace",
+      lineHeight: i.fontSize * 1.5,
       fill: i.color,
+      highlighter: highlighter(i.colorScheme),
+      offset: [-1, -1],
+      x: bounds.x + 30,
+      y: bounds.y + 30,
     }),
   );
   return card;
 }
-function* animate(node: Node, i: Item) {
-  if (i.animation === "draw" && node instanceof CubicBezier) {
-    yield* node.end(1, i.duration, easeInOutCubic);
-    return;
+function applyFrame(node: Node, item: Item, time: number) {
+  const state = sampleAnimations(item, time);
+  node.opacity(state.opacity);
+  node.position([item.x, item.y + state.offsetY]);
+  node.scale(item.scale * state.scale);
+  if (node instanceof CubicBezier) node.end(state.reveal);
+  if (item.kind === "code") {
+    const code = node.children()[0] as Code;
+    if (code.parsed() !== state.code) code.code(state.code);
   }
-  if (i.animation === "draw" && i.kind === "code") {
-    yield* (node.children()[0] as Code).code(i.content, i.duration);
-    return;
-  }
-  if (i.animation === "rise") {
-    node.y(i.y + 35);
-    yield* all(
-      node.opacity(1, i.duration),
-      node.y(i.y, i.duration, easeInOutCubic),
-    );
-  } else yield* node.opacity(1, i.duration);
 }
 export type Engine = ReturnType<typeof createEngine>;

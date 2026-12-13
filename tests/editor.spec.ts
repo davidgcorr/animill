@@ -84,9 +84,10 @@ test("expands icon tools and edits, duplicates, hides, undoes and persists objec
   await page
     .getByLabel("Code · JavaScript", { exact: true })
     .fill("const answer = 42;");
-  await page.getByLabel("Name", { exact: true }).fill("My code");
-  await page.getByRole("combobox", { name: "Entrance" }).click();
-  await page.getByRole("option", { name: "Type in" }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("X position", { exact: true })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Animation 1 type" }).click();
+  await page.getByRole("option", { name: "Type in", exact: true }).click();
   await page
     .getByRole("button", { name: "Duplicate object", exact: true })
     .click();
@@ -119,9 +120,7 @@ test("expands icon tools and edits, duplicates, hides, undoes and persists objec
   await page.reload();
   await expect(page.locator("[data-object-id]")).toHaveCount(5);
   await page.getByRole("button", { name: "Objects", exact: true }).click();
-  await expect(
-    page.locator(".object-row").filter({ hasText: "My code copy" }),
-  ).toHaveCount(1);
+  await expect(page.locator(".object-row")).toHaveCount(5);
 });
 test("pans an infinite world, adds beyond the previous slide bounds, zooms and fits", async ({
   page,
@@ -133,17 +132,17 @@ test("pans an infinite world, adds beyond the previous slide bounds, zooms and f
   await expect(canvas).toHaveAttribute("data-camera-x", "-2500");
   await expect(canvas).toHaveAttribute("data-camera-y", "-1415");
   await page.getByRole("button", { name: "Add code", exact: true }).click();
-  await expect(page.getByLabel("X position", { exact: true })).toHaveValue(
-    "2941",
-  );
-  await expect(page.getByLabel("Y position", { exact: true })).toHaveValue(
-    "1665",
-  );
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        () =>
+          JSON.parse(
+            localStorage.getItem("animill-project") || "null",
+          )?.items.at(-1)?.x,
+      ),
+    )
+    .toBe(2941);
   await expect.poll(() => paintedPixels(page)).toBeGreaterThan(500);
-  await page.getByLabel("X position", { exact: true }).fill("4000");
-  await expect(page.getByLabel("X position", { exact: true })).toHaveValue(
-    "4000",
-  );
   await page
     .getByRole("button", { name: "Fit all objects (F)", exact: true })
     .click();

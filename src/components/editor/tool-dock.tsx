@@ -29,7 +29,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { IconButton } from "./icon-button";
-import type { Item, Kind } from "@/model";
+import { itemLabel, type Item, type Kind } from "@/model";
 export const kindIcons = { code: Code2, latex: SquareFunction, bezier: Spline };
 export function ToolDock({
   expanded,
@@ -180,7 +180,7 @@ export function ToolDock({
                       onClick={() => onSelect(i.id)}
                     >
                       <Icon className="size-4" />
-                      <span>{i.name}</span>
+                      <span>{itemLabel(i)}</span>
                     </Button>
                     <IconButton
                       label={i.hidden ? "Show object" : "Hide object"}

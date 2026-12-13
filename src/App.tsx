@@ -51,6 +51,7 @@ import { ToolDock } from "@/components/editor/tool-dock";
 import { Timeline } from "@/components/editor/timeline";
 import { createEngine, type Engine } from "./engine";
 import {
+  animationEnd,
   loadDocument,
   newItem,
   validateDocument,
@@ -62,6 +63,7 @@ import {
 import {
   fitCamera,
   itemBounds,
+  resizeItem,
   screenToWorld,
   zoomAt,
   type Camera,
@@ -76,6 +78,7 @@ export default function App() {
     [loop, setLoop] = useState(false),
     [saved, setSaved] = useState(true),
     [error, setError] = useState("");
+  const [engineReady, setEngineReady] = useState(false);
   const [renderDoc, setRenderDoc] = useState(doc);
   const [camera, setCamera] = useState<Camera>({ x: 0, y: -15, zoom: 0.85 }),
     [viewport, setViewport] = useState<Viewport>({
@@ -121,6 +124,7 @@ export default function App() {
     if (item)
       commit({
         ...doc,
+        duration: Math.max(doc.duration, animationEnd({ ...item, ...patch })),
         items: doc.items.map((i) =>
           i.id === item.id ? { ...i, ...patch } : i,
         ),
@@ -160,11 +164,15 @@ export default function App() {
   }
   function add(kind: Kind) {
     const c = cameraRef.current;
+    const base = newItem(kind);
     const added = {
-      ...newItem(kind),
+      ...base,
       x: Math.round(-c.x / c.zoom),
       y: Math.round(-c.y / c.zoom),
-      duration: Math.min(1.2, doc.duration),
+      animations: base.animations.map((a) => ({
+        ...a,
+        duration: Math.min(a.duration, doc.duration),
+      })),
     };
     commit({ ...doc, items: [...doc.items, added] });
     setSelected(added.id);
@@ -182,7 +190,6 @@ export default function App() {
       const copy = {
         ...item,
         id: crypto.randomUUID(),
-        name: item.name + " copy",
         x: item.x + 30,
         y: item.y + 30,
       };
@@ -240,6 +247,7 @@ export default function App() {
           setError,
           viewport,
           cameraRef.current,
+          () => setEngineReady(true),
         );
         engine.current = current;
         current.player.toggleLoop(loopRef.current);
@@ -256,6 +264,7 @@ export default function App() {
       clearTimeout(timer);
       engine.current?.dispose();
       engine.current = null;
+      setEngineReady(false);
     };
   }, [renderDoc, viewport]);
   useEffect(() => {
@@ -424,6 +433,7 @@ export default function App() {
             x: number;
             y: number;
             point?: number;
+            corner?: number;
             before: Document;
           }
       )
@@ -446,7 +456,12 @@ export default function App() {
     setPanning(true);
     if (!spaceDown.current && tool === "select") setSelected(null);
   }
-  function startDrag(e: React.PointerEvent, i: Item, point?: number) {
+  function startDrag(
+    e: React.PointerEvent,
+    i: Item,
+    point?: number,
+    corner?: number,
+  ) {
     if (e.button !== 0 && e.button !== 1) return;
     e.stopPropagation();
     if (tool === "hand" || spaceDown.current || e.button === 1) {
@@ -465,6 +480,7 @@ export default function App() {
       x: i.x,
       y: i.y,
       point,
+      corner,
       before: doc,
     };
   }
@@ -482,12 +498,17 @@ export default function App() {
     const p = screenToWorld(local, cameraRef.current, viewport);
     setSaved(false);
     const original = g.before.items.find((i) => i.id === g.id)!;
-    const moved = { ...original };
-    if (g.point !== undefined) {
+    let moved = { ...original };
+    if (g.corner !== undefined) {
+      moved = resizeItem(original, g.corner, [
+        p[0] - g.start[0],
+        p[1] - g.start[1],
+      ]);
+    } else if (g.point !== undefined) {
       moved.points = [...original.points];
       moved.points[g.point] = [
-        Math.round(p[0] - original.x),
-        Math.round(p[1] - original.y),
+        Math.round((p[0] - original.x) / original.scale),
+        Math.round((p[1] - original.y) / original.scale),
       ];
     } else {
       moved.x = Math.round(g.x + p[0] - g.start[0]);
@@ -580,16 +601,23 @@ export default function App() {
                           ].map(([x, y], j) => (
                             <rect
                               key={j}
-                              className="selection-corner"
-                              x={x - 3 / camera.zoom}
-                              y={y - 3 / camera.zoom}
-                              width={6 / camera.zoom}
-                              height={6 / camera.zoom}
+                              className={"selection-corner corner-" + j}
+                              aria-label={`Resize ${["top left", "top right", "bottom left", "bottom right"][j]}`}
+                              onPointerDown={(e) =>
+                                startDrag(e, i, undefined, j)
+                              }
+                              x={x - 4 / camera.zoom}
+                              y={y - 4 / camera.zoom}
+                              width={8 / camera.zoom}
+                              height={8 / camera.zoom}
                               style={{ strokeWidth: 1 / camera.zoom }}
                             />
                           ))}
                           {i.kind === "bezier" && (
-                            <g className="handles">
+                            <g
+                              className="handles"
+                              transform={`scale(${i.scale})`}
+                            >
                               <line
                                 x1={i.points[0][0]}
                                 y1={i.points[0][1]}
@@ -609,7 +637,7 @@ export default function App() {
                                   key={j}
                                   cx={p[0]}
                                   cy={p[1]}
-                                  r={5 / camera.zoom}
+                                  r={5 / (camera.zoom * i.scale)}
                                   vectorEffect="non-scaling-stroke"
                                   onPointerDown={(e) => startDrag(e, i, j)}
                                 />
@@ -667,7 +695,7 @@ export default function App() {
                 <ArrowDownToLine />
                 Export project
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={exportPNG}>
+              <DropdownMenuItem disabled={!engineReady} onClick={exportPNG}>
                 <Image />
                 Save current view as PNG
               </DropdownMenuItem>
@@ -699,7 +727,11 @@ export default function App() {
           <IconButton label="Export project" onClick={exportProject}>
             <ArrowDownToLine />
           </IconButton>
-          <IconButton label="Export PNG" onClick={exportPNG}>
+          <IconButton
+            label="Export PNG"
+            disabled={!engineReady}
+            onClick={exportPNG}
+          >
             <Image />
           </IconButton>
         </Card>
@@ -732,13 +764,18 @@ export default function App() {
         {item && (
           <Inspector
             item={item}
-            duration={doc.duration}
             update={update}
             onClose={() => setSelected(null)}
             onDuplicate={duplicate}
             onDelete={remove}
-            onPreview={() => {
-              engine.current?.player.requestSeek(Math.round(item.start * 30));
+            onPreview={(start) => {
+              const target = Math.round(
+                (start ?? Math.min(0, ...item.animations.map((a) => a.start))) *
+                  30,
+              );
+              frameRef.current = target;
+              setFrame(target);
+              engine.current?.player.requestSeek(target);
               setPlaying(true);
             }}
           />
@@ -905,7 +942,7 @@ export default function App() {
               <DialogTitle>A little idea, in motion.</DialogTitle>
               <DialogDescription>
                 Add code, a LaTeX formula, or a Bézier curve. Place it anywhere
-                on the infinite canvas, choose an entrance, and press play.
+                on the infinite canvas, add timed effects, and press play.
               </DialogDescription>
             </DialogHeader>
             {[

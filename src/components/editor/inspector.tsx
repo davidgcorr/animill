@@ -1,4 +1,4 @@
-import { Copy, Play, Spline, Trash2, X } from "lucide-react";
+import { Copy, Play, Plus, Spline, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -11,10 +11,27 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
 import { IconButton } from "./icon-button";
-import { colors, type Item } from "@/model";
+import {
+  colors,
+  schemes,
+  animationEnd,
+  animationTypes,
+  animationLabels,
+  newAnimation,
+  itemLabel,
+  type Item,
+  type Animation,
+  type ColorScheme,
+} from "@/model";
 export function NumberField({
   label,
   value,
@@ -36,7 +53,7 @@ export function NumberField({
       <Input
         aria-label={label}
         type="number"
-        value={value}
+        value={+value.toFixed(2)}
         min={min}
         max={max}
         step={step}
@@ -52,9 +69,32 @@ export function NumberField({
     </Label>
   );
 }
+function ColorField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (c: string) => void;
+}) {
+  return (
+    <Label className="property-field color-field">
+      <span>{label}</span>
+      <div className="color-value">
+        <Input
+          type="color"
+          aria-label={label}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <span>{value.toUpperCase()}</span>
+      </div>
+    </Label>
+  );
+}
 export function Inspector({
   item,
-  duration,
   update,
   onClose,
   onDuplicate,
@@ -62,33 +102,31 @@ export function Inspector({
   onPreview,
 }: {
   item: Item;
-  duration: number;
   update: (p: Partial<Item>) => void;
   onClose: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
-  onPreview: () => void;
+  onPreview: (start?: number) => void;
 }) {
+  function updateAnimation(id: string, patch: Partial<Animation>) {
+    update({
+      animations: item.animations.map((a) =>
+        a.id === id ? { ...a, ...patch } : a,
+      ),
+    });
+  }
   return (
     <Card className="floating-panel inspector" aria-label="Object properties">
       <div className="inspector-header">
         <div className="flex items-center gap-2">
           <span className="property-dot" />
-          <span>Object properties</span>
+          <span>{itemLabel(item)}</span>
         </div>
         <IconButton label="Deselect" onClick={onClose}>
           <X />
         </IconButton>
       </div>
       <div className="inspector-content">
-        <Label className="property-field">
-          <span>Name</span>
-          <Input
-            aria-label="Name"
-            value={item.name}
-            onChange={(e) => update({ name: e.target.value })}
-          />
-        </Label>
         {item.kind !== "bezier" && (
           <Label className="property-field">
             <span>
@@ -107,43 +145,97 @@ export function Inspector({
         )}
         <Separator />
         <div className="property-section-title">Appearance</div>
-        <Label className="property-field">
-          <span>{item.kind === "bezier" ? "Stroke" : "Color"}</span>
-          <div className="color-swatches">
-            {colors.map((c) => (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                key={c}
-                aria-label={`Set color ${c}`}
-                className={
-                  item.color === c ? "color-swatch chosen" : "color-swatch"
-                }
-                style={{ backgroundColor: c }}
-                onClick={() => update({ color: c })}
+        {item.kind === "code" ? (
+          <>
+            <Label className="property-field">
+              <span>Color scheme</span>
+              <Select
+                value={item.colorScheme}
+                onValueChange={(value) => {
+                  const colorScheme = value as ColorScheme,
+                    c = schemes[colorScheme];
+                  update({
+                    colorScheme,
+                    background: c.background,
+                    stroke: c.stroke,
+                    color: c.text,
+                  });
+                }}
+              >
+                <SelectTrigger aria-label="Color scheme">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(schemes).map(([key, c]) => (
+                    <SelectItem key={key} value={key}>
+                      <span
+                        className="scheme-dot"
+                        style={{
+                          background: c.background,
+                          borderColor: c.stroke,
+                        }}
+                      />
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Label>
+            <div className="property-row">
+              <ColorField
+                label="Background"
+                value={item.background}
+                onChange={(background) => update({ background })}
               />
-            ))}
-            <Input
-              className="color-picker"
-              type="color"
-              aria-label="Custom color"
-              value={item.color}
-              onChange={(e) => update({ color: e.target.value })}
-            />
-          </div>
-        </Label>
-        <div className="property-row">
-          <NumberField
-            label="X position"
-            value={item.x}
-            onChange={(x) => update({ x })}
-          />
-          <NumberField
-            label="Y position"
-            value={item.y}
-            onChange={(y) => update({ y })}
-          />
-        </div>
+              <ColorField
+                label="Stroke"
+                value={item.stroke}
+                onChange={(stroke) => update({ stroke })}
+              />
+            </div>
+            <div className="property-row">
+              <ColorField
+                label="Text color"
+                value={item.color}
+                onChange={(color) => update({ color })}
+              />
+              <NumberField
+                label="Stroke width"
+                value={item.strokeWidth}
+                min={0}
+                max={12}
+                step={0.5}
+                onChange={(strokeWidth) => update({ strokeWidth })}
+              />
+            </div>
+          </>
+        ) : (
+          <Label className="property-field">
+            <span>{item.kind === "bezier" ? "Stroke" : "Color"}</span>
+            <div className="color-swatches">
+              {colors.map((c) => (
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  key={c}
+                  aria-label={`Set color ${c}`}
+                  className={
+                    item.color === c ? "color-swatch chosen" : "color-swatch"
+                  }
+                  style={{ backgroundColor: c }}
+                  onClick={() => update({ color: c })}
+                />
+              ))}
+              <Input
+                className="color-picker"
+                type="color"
+                aria-label="Custom color"
+                value={item.color}
+                onChange={(e) => update({ color: e.target.value })}
+              />
+            </div>
+          </Label>
+        )}
         {item.kind === "bezier" ? (
           <>
             <NumberField
@@ -155,13 +247,13 @@ export function Inspector({
             />
             <p className="property-hint">
               <Spline size={13} />
-              Drag the four handles to shape your curve.
+              Drag the curve handles to change its shape.
             </p>
           </>
         ) : (
           <Label className="property-field">
             <span>
-              Font size{" "}
+              Font size
               <span className="float-right tabular-nums">
                 {item.fontSize}px
               </span>
@@ -176,57 +268,138 @@ export function Inspector({
             />
           </Label>
         )}
+        <p className="property-hint resize-hint">
+          Drag any corner to resize. Drag the object to move.
+        </p>
         <Separator />
-        <div className="property-section-title">Motion</div>
-        <Label className="property-field">
-          <span>Entrance</span>
-          <Select
-            value={item.animation}
-            onValueChange={(animation) =>
-              update({ animation: animation as Item["animation"] })
-            }
+        <div className="animation-section-heading">
+          <span>
+            Animations{" "}
+            <span className="animation-count">{item.animations.length}</span>
+          </span>
+          <IconButton
+            label="Preview all animations"
+            onClick={() => onPreview()}
           >
-            <SelectTrigger aria-label="Entrance">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="rise">Rise in</SelectItem>
-              <SelectItem value="fade">Fade in</SelectItem>
-              {item.kind !== "latex" && (
-                <SelectItem value="draw">
-                  {item.kind === "code" ? "Type in" : "Draw in"}
-                </SelectItem>
-              )}
-            </SelectContent>
-          </Select>
-        </Label>
-        <div className="property-row">
-          <NumberField
-            label="Start (s)"
-            value={item.start}
-            min={0}
-            max={duration - item.duration}
-            step={0.1}
-            onChange={(start) => update({ start })}
-          />
-          <NumberField
-            label="Duration (s)"
-            value={item.duration}
-            min={0.1}
-            max={duration - item.start}
-            step={0.1}
-            onChange={(duration) => update({ duration })}
-          />
+            <Play />
+          </IconButton>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          className="w-full text-xs"
-          onClick={onPreview}
-        >
-          <Play className="size-3" />
-          Preview animation
-        </Button>
+        <div className="animation-list">
+          {item.animations.map((a, index) => (
+            <div
+              key={a.id}
+              className="animation-card"
+              role="group"
+              aria-label={`Animation ${index + 1}`}
+            >
+              <div className="animation-card-header">
+                <span className="animation-index">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                <Select
+                  value={a.type}
+                  onValueChange={(type) =>
+                    updateAnimation(a.id, { type: type as Animation["type"] })
+                  }
+                >
+                  <SelectTrigger aria-label={`Animation ${index + 1} type`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {animationTypes(item.kind).map((type) => (
+                      <SelectItem key={type} value={type}>
+                        {animationLabels[type]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <IconButton
+                  label={`Preview animation ${index + 1}`}
+                  onClick={() => onPreview(a.start)}
+                >
+                  <Play />
+                </IconButton>
+                <IconButton
+                  label={`Remove animation ${index + 1}`}
+                  onClick={() =>
+                    update({
+                      animations: item.animations.filter(
+                        (animation) => animation.id !== a.id,
+                      ),
+                    })
+                  }
+                >
+                  <X />
+                </IconButton>
+              </div>
+              <div className="property-row">
+                <NumberField
+                  label="Start (s)"
+                  value={a.start}
+                  min={0}
+                  max={60 - a.duration}
+                  step={0.1}
+                  onChange={(start) => updateAnimation(a.id, { start })}
+                />
+                <NumberField
+                  label="Duration (s)"
+                  value={a.duration}
+                  min={0.1}
+                  max={60 - a.start}
+                  step={0.1}
+                  onChange={(duration) => updateAnimation(a.id, { duration })}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+        {item.animations.length === 0 && (
+          <p className="property-hint mb-3">
+            No animations yet. Your object stays visible.
+          </p>
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="add-animation"
+              disabled={item.animations.length >= 50}
+              aria-label="Add animation"
+            >
+              <Plus className="size-3" />
+              Add animation
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            {animationTypes(item.kind).map((type) => (
+              <DropdownMenuItem
+                key={type}
+                onClick={() => {
+                  const start = Math.min(
+                    59.9,
+                    Math.round((animationEnd(item) + 0.2) * 10) / 10,
+                  );
+                  update({
+                    animations: [
+                      ...item.animations,
+                      newAnimation(
+                        type,
+                        start,
+                        Math.min(1.2, +(60 - start).toFixed(2)),
+                      ),
+                    ],
+                  });
+                }}
+              >
+                {animationLabels[type]}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <p className="property-hint animation-hint">
+          Set a start time for each effect. Overlap effects to combine them.
+        </p>
       </div>
       <div className="inspector-footer">
         <IconButton label="Duplicate object" onClick={onDuplicate}>

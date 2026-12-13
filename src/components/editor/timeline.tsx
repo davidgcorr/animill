@@ -22,7 +22,12 @@ import { Label } from "@/components/ui/label";
 import { IconButton } from "./icon-button";
 import { NumberField } from "./inspector";
 import { kindIcons } from "./tool-dock";
-import type { Document } from "@/model";
+import {
+  animationEnd,
+  itemLabel,
+  animationLabels,
+  type Document,
+} from "@/model";
 export function Timeline({
   doc,
   frame,
@@ -112,7 +117,7 @@ export function Timeline({
               </div>
               <NumberField
                 label="Scene duration"
-                min={Math.max(1, ...doc.items.map((i) => i.start + i.duration))}
+                min={Math.max(1, ...doc.items.map(animationEnd))}
                 max={60}
                 value={doc.duration}
                 onChange={onDuration}
@@ -148,9 +153,12 @@ export function Timeline({
                     className={
                       "track-name " + (selected === i.id ? "active" : "")
                     }
+                    style={{
+                      height: Math.max(31, i.animations.length * 24 + 8),
+                    }}
                   >
                     <Icon className="size-3" />
-                    <span>{i.name}</span>
+                    <span>{itemLabel(i)}</span>
                   </Button>
                 );
               })}
@@ -162,29 +170,34 @@ export function Timeline({
                 ))}
               </div>
               {doc.items.map((i) => (
-                <div key={i.id} className="track-lane">
-                  <Button
-                    variant="ghost"
-                    title={`Select ${i.name}`}
-                    onClick={() => onSelect(i.id)}
-                    className={
-                      "clip " +
-                      i.kind +
-                      (selected === i.id ? " selected-clip" : "")
-                    }
-                    style={{
-                      left: `${(i.start / doc.duration) * 100}%`,
-                      width: `${(i.duration / doc.duration) * 100}%`,
-                    }}
-                  >
-                    <span className="diamond" />
-                    {i.animation === "draw"
-                      ? "Draw in"
-                      : i.animation === "rise"
-                        ? "Rise in"
-                        : "Fade in"}
-                    <span className="diamond" />
-                  </Button>
+                <div
+                  key={i.id}
+                  className="track-lane"
+                  style={{ height: Math.max(31, i.animations.length * 24 + 8) }}
+                >
+                  {i.animations.map((a, index) => (
+                    <Button
+                      variant="ghost"
+                      key={a.id}
+                      title={`${itemLabel(i)} · ${animationLabels[a.type]}`}
+                      onClick={() => onSelect(i.id)}
+                      className={
+                        "clip " +
+                        i.kind +
+                        (selected === i.id ? " selected-clip" : "")
+                      }
+                      style={{
+                        left: `${(a.start / doc.duration) * 100}%`,
+                        width: `${(a.duration / doc.duration) * 100}%`,
+                        top: 5 + index * 24,
+                        zIndex: index + 1,
+                      }}
+                    >
+                      <span className="diamond" />
+                      {animationLabels[a.type]}
+                      <span className="diamond" />
+                    </Button>
+                  ))}
                 </div>
               ))}
               <div

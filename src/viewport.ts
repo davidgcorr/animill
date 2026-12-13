@@ -23,7 +23,7 @@ export function zoomAt(c: Camera, zoom: number, p: Point, v: Viewport): Camera {
     y: p[1] - v.height / 2 - world[1] * next,
   };
 }
-export function itemBounds(i: Item) {
+export function naturalBounds(i: Item) {
   if (i.kind === "bezier") {
     const xs = i.points.map((p) => p[0]),
       ys = i.points.map((p) => p[1]);
@@ -46,6 +46,38 @@ export function itemBounds(i: Item) {
       ? i.content.split("\n").length * i.fontSize * 1.5 + 60
       : i.fontSize * 2;
   return { x: -width / 2, y: -height / 2, width, height };
+}
+export function itemBounds(i: Item) {
+  const b = naturalBounds(i);
+  return {
+    x: b.x * i.scale,
+    y: b.y * i.scale,
+    width: b.width * i.scale,
+    height: b.height * i.scale,
+  };
+}
+export function resizeItem(i: Item, corner: number, delta: Point): Item {
+  const b = itemBounds(i),
+    corners: Point[] = [
+      [b.x, b.y],
+      [b.x + b.width, b.y],
+      [b.x, b.y + b.height],
+      [b.x + b.width, b.y + b.height],
+    ];
+  const moving = corners[corner],
+    anchor = corners[3 - corner];
+  const dx = moving[0] - anchor[0],
+    dy = moving[1] - anchor[1];
+  const factor =
+    (dx * (dx + delta[0]) + dy * (dy + delta[1])) / (dx * dx + dy * dy);
+  const scale = Math.max(0.1, Math.min(8, i.scale * factor)),
+    ratio = scale / i.scale;
+  return {
+    ...i,
+    scale,
+    x: i.x + anchor[0] * (1 - ratio),
+    y: i.y + anchor[1] * (1 - ratio),
+  };
 }
 export function fitCamera(items: Item[], v: Viewport): Camera {
   const visible = items.filter((i) => !i.hidden);
