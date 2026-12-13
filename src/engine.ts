@@ -27,6 +27,7 @@ import { parser } from "@lezer/javascript";
 import { HighlightStyle } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import type { Document, Item } from "./model";
+import type { Camera, Viewport } from "./viewport";
 Code.defaultHighlighter = new LezerHighlighter(
   parser,
   HighlightStyle.define([
@@ -46,13 +47,23 @@ export function createEngine(
   frame: number,
   onFrame: (frame: number) => void,
   onError: (message: string) => void,
+  viewport: Viewport,
+  initialCamera: Camera,
 ) {
+  let camera = initialCamera;
+  let world: Node | undefined;
+  const nodes = new Map<string, Node>();
   const description = makeScene2D(function* (view) {
+    nodes.clear();
+    const root = new Node({ x: camera.x, y: camera.y, scale: camera.zoom });
+    world = root;
+    view.add(root);
     const animations = doc.items
       .filter((i) => !i.hidden)
       .map((item) => {
         const node = makeNode(item);
-        view.add(node);
+        root.add(node);
+        nodes.set(item.id, node);
         return delay(item.start, animate(node, item));
       });
     yield* all(waitFor(doc.duration), ...animations);
@@ -74,11 +85,13 @@ export function createEngine(
   };
   const metadata = new ProjectMetadata(project);
   const stage = new Stage();
-  stage.configure({ size: new Vector2(1280, 720), background: doc.background });
+  const size = new Vector2(viewport.width, viewport.height);
+  const resolutionScale = Math.min(window.devicePixelRatio || 1, 2);
+  stage.configure({ size, resolutionScale, background: null });
   host.replaceChildren(stage.finalBuffer);
   const player = new Player(
     project,
-    { size: new Vector2(1280, 720), fps: 30, range: [0, doc.duration] },
+    { size, resolutionScale, fps: 30, range: [0, doc.duration] },
     { loop: false },
     frame,
   );
@@ -100,7 +113,7 @@ export function createEngine(
     }
   };
   player.onRender.subscribe(render);
-  player.onFrameChanged.subscribe(onFrame);
+  player.onFrameChanged.subscribe(onFrame, false);
   const log = (entry: LogPayload) => {
     if (entry.level === LogLevel.Error && !disposed)
       onError(String(entry.message));
@@ -109,6 +122,36 @@ export function createEngine(
   return {
     player,
     canvas: stage.finalBuffer,
+    setCamera(next: Camera) {
+      camera = next;
+      if (world) {
+        world.position([camera.x, camera.y]);
+        world.scale(camera.zoom);
+        player.requestRender();
+      }
+    },
+    updateItem(item: Item) {
+      const node = nodes.get(item.id);
+      if (!node) return;
+      node.position([item.x, item.y]);
+      if (node instanceof CubicBezier) {
+        node.p0(item.points[0]);
+        node.p1(item.points[1]);
+        node.p2(item.points[2]);
+        node.p3(item.points[3]);
+      }
+      player.requestRender();
+    },
+    snapshot() {
+      const canvas = document.createElement("canvas");
+      canvas.width = stage.finalBuffer.width;
+      canvas.height = stage.finalBuffer.height;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = doc.background;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(stage.finalBuffer, 0, 0);
+      return canvas;
+    },
     dispose() {
       disposed = true;
       player.deactivate();

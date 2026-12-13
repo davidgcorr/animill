@@ -1,0 +1,74 @@
+import type { Item, Point } from "./model";
+export interface Camera {
+  x: number;
+  y: number;
+  zoom: number;
+}
+export interface Viewport {
+  width: number;
+  height: number;
+}
+export function screenToWorld(p: Point, c: Camera, v: Viewport): Point {
+  return [
+    (p[0] - v.width / 2 - c.x) / c.zoom,
+    (p[1] - v.height / 2 - c.y) / c.zoom,
+  ];
+}
+export function zoomAt(c: Camera, zoom: number, p: Point, v: Viewport): Camera {
+  const next = Math.max(0.1, Math.min(3, zoom));
+  const world = screenToWorld(p, c, v);
+  return {
+    zoom: next,
+    x: p[0] - v.width / 2 - world[0] * next,
+    y: p[1] - v.height / 2 - world[1] * next,
+  };
+}
+export function itemBounds(i: Item) {
+  if (i.kind === "bezier") {
+    const xs = i.points.map((p) => p[0]),
+      ys = i.points.map((p) => p[1]);
+    return {
+      x: Math.min(...xs) - 12,
+      y: Math.min(...ys) - 12,
+      width: Math.max(...xs) - Math.min(...xs) + 24,
+      height: Math.max(...ys) - Math.min(...ys) + 24,
+    };
+  }
+  const width =
+    i.kind === "code"
+      ? Math.max(1, ...i.content.split("\n").map((l) => l.length)) *
+          i.fontSize *
+          0.61 +
+        60
+      : Math.max(80, Math.min(1400, i.content.length * i.fontSize * 0.43));
+  const height =
+    i.kind === "code"
+      ? i.content.split("\n").length * i.fontSize * 1.5 + 60
+      : i.fontSize * 2;
+  return { x: -width / 2, y: -height / 2, width, height };
+}
+export function fitCamera(items: Item[], v: Viewport): Camera {
+  const visible = items.filter((i) => !i.hidden);
+  if (!visible.length) return { x: 0, y: 0, zoom: 1 };
+  const bounds = visible.map((i) => {
+    const b = itemBounds(i);
+    return { ...b, x: b.x + i.x, y: b.y + i.y };
+  });
+  const left = Math.min(...bounds.map((b) => b.x)),
+    right = Math.max(...bounds.map((b) => b.x + b.width)),
+    top = Math.min(...bounds.map((b) => b.y)),
+    bottom = Math.max(...bounds.map((b) => b.y + b.height));
+  const zoom = Math.max(
+    0.1,
+    Math.min(
+      1.2,
+      (v.width - 200) / (right - left),
+      (v.height - 260) / (bottom - top),
+    ),
+  );
+  return {
+    x: (-(left + right) / 2) * zoom,
+    y: (-(top + bottom) / 2) * zoom,
+    zoom,
+  };
+}

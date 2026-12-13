@@ -1,6 +1,6 @@
 # Animill
 
-A small, client-side animation editor built with React, TypeScript, Vite, and Motion Canvas. No account or application server required.
+A small, client-side animation editor built with React, TypeScript, Vite, shadcn/ui, and Motion Canvas. No account or application server required.
 
 ## Run
 
@@ -13,20 +13,23 @@ Open the local address printed by Vite. Start with the example, or use the menu 
 
 ## Create
 
-- Add **code**, **LaTeX**, or a **cubic Bézier curve** from the left toolbar.
+- Add **code**, **LaTeX**, or a **cubic Bézier curve** from the floating icon dock. Expand it for labels and shortcuts; open Objects to select or hide layers.
+- Pan the infinite canvas by scrolling, dragging its background, using the hand tool, or holding Space while dragging. Ctrl/Cmd + scroll zooms around the pointer; **F** fits all objects.
 - Select and drag objects on the canvas. Drag a selected curve’s four handles to edit its geometry.
-- Edit content, colors, positions, sizes, entrance effects, and timing in the inspector.
-- Play, pause, loop, and scrub a scene of up to 60 seconds.
+- Edit content, colors, positions, sizes, entrance effects, and timing in the floating inspector.
+- Play, pause, loop, and scrub an animation of up to 60 seconds. Expand the bottom transport to see individual animation tracks.
 - Undo and redo edits. Duplicate, hide, or delete objects.
-- Projects automatically save to browser local storage. Export/import JSON to move or back up a project; save a PNG of the current frame from the project menu.
+- Projects automatically save to browser local storage. Export/import JSON to move or back up a project; use the icon buttons to save a PNG of the current view or export an editable project.
 
-Shortcuts: **1 / 2 / 3** add components, **Space** plays or pauses, **Delete** removes the selected object, **Escape** deselects, **Cmd/Ctrl+Z** undoes, and **Cmd/Ctrl+Shift+Z** redoes.
+Shortcuts: **1 / 2 / 3** add components, **V / H** select the pointer or hand tool, tapping **Space** plays or pauses, **Delete** removes the selected object, **Escape** deselects, **Cmd/Ctrl+Z** undoes, and **Cmd/Ctrl+Shift+Z** redoes.
 
 ## Architecture
 
-React owns a serializable project document. `src/engine.ts` turns that document into native Motion Canvas `Code`, `Latex`, and `CubicBezier` nodes and generator animations. Motion Canvas `Player` handles playback and seeking; `Stage` renders the animation into a canvas. A separate SVG overlay handles selection, dragging, and curve controls. There is no dynamic code evaluation: snippets are displayed as text.
+React owns a serializable project document. `src/engine.ts` turns that document into native Motion Canvas `Code`, `Latex`, and `CubicBezier` nodes and generator animations. Motion Canvas `Player` handles playback and seeking; `Stage` renders the animation into a canvas. A separate SVG overlay handles selection, dragging, and curve controls. `src/viewport.ts` maps between world and screen coordinates. A camera transforms a Motion Canvas root node, so objects can live anywhere beyond the visible viewport. Dragging updates native nodes immediately; camera changes do not rebuild the animation.
 
-The preview is 1280 × 720 at 30 fps. The first version supports entrance animations and one scene per project. Video export, code execution, arbitrary keyframes, and collaborative editing are outside this version. The export button saves an editable project, not a video. MathJax ships in the client bundle for LaTeX; Google Fonts are optional (system fonts are used when offline).
+The UI uses official shadcn components in `src/components/ui`, configured by `components.json`, with Radix primitives and Tailwind CSS v4. Editor panels live in `src/components/editor`. The dock, inspector, and timeline all float above the canvas. There is no dynamic code evaluation: snippets are displayed as text.
+
+The renderer fills the viewport at 30 fps and uses the screen’s pixel density (up to 2×). There is no slide or fixed canvas boundary. The first version supports entrance animations in one animation per project. Video export, code execution, arbitrary keyframes, and collaborative editing are outside this version. The project export icon saves editable JSON; the image export icon captures the current viewport as a PNG, without the editor controls or grid. MathJax ships in the client bundle for LaTeX; Google Fonts are optional (system fonts are used when offline).
 
 ## Checks
 
