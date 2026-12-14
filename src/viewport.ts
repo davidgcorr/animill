@@ -1,3 +1,4 @@
+import { shapeVertices, isOpenShape } from "./shapes";
 import { liteAdaptor } from "mathjax-full/js/adaptors/liteAdaptor";
 import { RegisterHTMLHandler } from "mathjax-full/js/handlers/html";
 import { TeX } from "mathjax-full/js/input/tex";
@@ -76,13 +77,25 @@ function measureLatex(tex: string, fontSize: number) {
 }
 
 export function naturalBounds(i: Item) {
-  if (i.kind === "shape")
+  if (i.kind === "shape") {
+    const points = shapeVertices(i),
+      xs = points.map((p) => p[0]),
+      ys = points.map((p) => p[1]);
+    const padding = isOpenShape(i.shape)
+      ? Math.max(
+          i.strokeWidth / 2,
+          i.shape === "arrow" ? Math.max(12, i.strokeWidth * 4) / 2 : 0,
+        )
+      : 0;
+    const left = Math.min(...xs),
+      top = Math.min(...ys);
     return {
-      x: -i.width / 2,
-      y: -i.height / 2,
-      width: i.width,
-      height: i.height,
+      x: left - padding,
+      y: top - padding,
+      width: Math.max(1, Math.max(...xs) - left) + 2 * padding,
+      height: Math.max(1, Math.max(...ys) - top) + 2 * padding,
     };
+  }
   if (i.kind === "text") {
     textContext ??= document.createElement("canvas").getContext("2d");
     const lines = i.content.split("\n");
@@ -177,15 +190,11 @@ export function fitCamera(items: Item[], v: Viewport): Camera {
   if (!box) return { x: 0, y: 0, zoom: 1 };
   const zoom = Math.max(
     0.1,
-    Math.min(
-      1.2,
-      (v.width - 200) / box.width,
-      (v.height - 260) / box.height,
-    ),
+    Math.min(1.2, (v.width - 200) / box.width, (v.height - 260) / box.height),
   );
   return {
-    x: (-(box.x + box.width / 2)) * zoom,
-    y: (-(box.y + box.height / 2)) * zoom,
+    x: -(box.x + box.width / 2) * zoom,
+    y: -(box.y + box.height / 2) * zoom,
     zoom,
   };
 }

@@ -48,6 +48,14 @@ async function importFixture(page: Page, doc: ProjectFixture) {
   await expect(
     page.getByRole("button", { name: "Export PNG", exact: true }),
   ).toBeEnabled();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+    );
+  });
 }
 async function selectOnly(page: Page) {
   await page.locator(".object-hit").click();
@@ -173,7 +181,7 @@ test("types characters progressively in a stable card, seeks backwards, and comb
   await page
     .getByRole("button", { name: "Add animation", exact: true })
     .click();
-  await page.getByRole("menuitem", { name: "Pulse", exact: true }).click();
+  await page.getByRole("button", { name: "Pulse", exact: true }).click();
   await expect(page.locator(".animation-card")).toHaveCount(3);
   await expect(page.locator(".clip")).toHaveCount(3);
   await expect(page.locator(".timecode")).toContainText("/ 6.40s");
@@ -225,7 +233,7 @@ test("code appearance changes render and migrate old project animation settings"
   );
   await selectOnly(page);
   await expect(
-    page.getByRole("combobox", { name: "Animation 1 type" }),
+    page.getByRole("button", { name: "Animation 1 type", exact: true }),
   ).toContainText("Type in");
   await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("X position", { exact: true })).toHaveCount(0);

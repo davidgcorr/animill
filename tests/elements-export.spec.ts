@@ -78,22 +78,26 @@ test("adds text and shapes from the top and separates appearance on the left fro
   await expect(appearance.locator(".animation-card")).toHaveCount(0);
   await expect(motion.locator("textarea")).toHaveCount(0);
   await expect(
-    motion.getByRole("combobox", { name: "Animation 1 type" }),
+    motion.getByRole("button", { name: "Animation 1 type", exact: true }),
   ).toContainText("Type in");
   await expect.poll(() => ink(page)).toBeGreaterThan(1000);
   await tools.getByRole("button", { name: "Add shape", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Create rectangle", exact: true })
+    .click();
   await expect(
-    page.getByRole("combobox", { name: "Shape", exact: true }),
-  ).toContainText("Rectangle");
-  await page.getByRole("combobox", { name: "Shape", exact: true }).click();
-  await page.getByRole("option", { name: "Ellipse", exact: true }).click();
+    page.getByRole("button", { name: "Choose rectangle", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page
+    .getByRole("button", { name: "Choose ellipse", exact: true })
+    .click();
   await page.getByLabel("Width", { exact: true }).fill("280");
   await page.getByLabel("Height", { exact: true }).fill("180");
   await expect(page.getByLabel("Fill", { exact: true })).toBeVisible();
   await page
     .getByRole("button", { name: "Add animation", exact: true })
     .click();
-  await page.getByRole("menuitem", { name: "Pulse", exact: true }).click();
+  await page.getByRole("button", { name: "Pulse", exact: true }).click();
   await expect(page.locator(".animation-card")).toHaveCount(2);
   await expect(page.getByLabel("Saved locally", { exact: true })).toBeVisible();
   await page.reload();
@@ -119,13 +123,13 @@ test("types LaTeX symbols progressively without parsing incomplete TeX, includin
   await expect.poll(() => ink(page)).toBe(partial);
   await page.locator(".object-hit").click();
   await expect(
-    page.getByRole("combobox", { name: "Animation 1 type" }),
+    page.getByRole("button", { name: "Animation 1 type", exact: true }),
   ).toContainText("Type in");
   await page
     .getByRole("button", { name: "Add animation", exact: true })
     .click();
   await expect(
-    page.getByRole("menuitem", { name: "Type out", exact: true }),
+    page.getByRole("button", { name: "Type out", exact: true }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator(".render-error")).toHaveCount(0);
@@ -384,7 +388,9 @@ test("supports box selection, tight selection GIF export, and iframe export", as
   expect(parsedGif.lsd.height).toBe(640);
 
   // Export iframe embed code and HTML download.
-  await page.getByRole("button", { name: "Export iframe", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Export iframe", exact: true })
+    .click();
   await page.getByRole("combobox", { name: "Export frame rate" }).click();
   await page.getByRole("option", { name: "10 fps", exact: true }).click();
   await page

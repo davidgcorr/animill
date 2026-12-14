@@ -88,8 +88,10 @@ test("uses the top toolbar and edits, duplicates, hides, undoes and persists obj
     .fill("const answer = 42;");
   await expect(page.getByLabel("Name", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("X position", { exact: true })).toHaveCount(0);
-  await page.getByRole("combobox", { name: "Animation 1 type" }).click();
-  await page.getByRole("option", { name: "Type in", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Animation 1 type", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Type in", exact: true }).click();
   await page
     .getByRole("button", { name: "Duplicate object", exact: true })
     .click();

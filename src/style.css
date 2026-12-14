@@ -499,14 +499,27 @@ body {
 .property-field .color-picker,
 .color-picker {
   width: 22px;
-  height: 23px !important;
-  min-height: 23px !important;
+  height: 22px !important;
+  min-height: 22px !important;
   padding: 0 !important;
   border: 0;
+  border-radius: 50%;
+  overflow: hidden;
   box-shadow: none;
   background: transparent;
   cursor: pointer;
   flex-shrink: 0;
+}
+.color-picker::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.color-picker::-webkit-color-swatch {
+  border: 1px solid #0000000d;
+  border-radius: 50%;
+}
+.color-picker::-moz-color-swatch {
+  border: 1px solid #0000000d;
+  border-radius: 50%;
 }
 .property-hint {
   font-size: 10px;
@@ -2000,4 +2013,201 @@ kbd {
 }
 .help-modal {
   max-width: min(450px, calc(100vw - 32px)) !important;
+}
+.icon-choice-popover {
+  width: auto;
+  padding: 10px;
+  border-radius: 9px;
+}
+.icon-choice-heading {
+  font-size: 9px;
+  font-weight: 500;
+  color: #737373;
+  margin: 1px 3px 9px;
+}
+.icon-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 34px);
+  gap: 5px;
+  width: max-content;
+}
+.icon-choice {
+  width: 34px;
+  height: 32px;
+  border-radius: 6px;
+  color: #737373;
+  border: 1px solid transparent;
+}
+.icon-choice svg {
+  width: 17px;
+  height: 17px;
+}
+.icon-choice:hover {
+  background: #f5f5f5;
+  color: #171717;
+}
+.icon-choice.chosen {
+  background: #ededed;
+  color: #171717;
+  border-color: #dedede;
+}
+.icon-choice .ellipse-icon {
+  transform: scaleX(1.2) scaleY(0.8);
+}
+.shape-menu-trigger {
+  gap: 3px !important;
+  width: 39px !important;
+  padding: 0 5px !important;
+}
+.picker-chevron {
+  width: 9px !important;
+  height: 9px !important;
+  color: #a3a3a3;
+}
+.animation-type-trigger {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 3px;
+  gap: 6px;
+  color: #525252;
+  font-weight: 450;
+}
+.animation-type-trigger > svg {
+  width: 13px;
+  height: 13px;
+}
+.animation-type-trigger > span {
+  font-size: 10px;
+  text-align: left;
+  flex: 1;
+}
+.animation-type-trigger .picker-chevron {
+  flex-shrink: 0;
+}
+.reset-vertices {
+  font-size: 9px !important;
+  height: 22px !important;
+  padding: 0 2px !important;
+  justify-content: flex-start;
+  color: #8a8a8a;
+}
+.slider-number-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.slider-number-heading input {
+  width: 52px !important;
+  height: 26px !important;
+  min-height: 26px !important;
+  text-align: right;
+  font-size: 10px !important;
+  padding: 4px 6px !important;
+}
+.slider-number-field > [data-slot="slider"] {
+  margin: 5px 0 7px;
+}
+.shape-edge-hit {
+  stroke: transparent;
+  pointer-events: stroke;
+  cursor: crosshair;
+}
+.shape-vertex {
+  fill: #fff;
+  stroke: #737373;
+  stroke-width: 1;
+  cursor: move;
+}
+.shape-vertex:hover {
+  fill: #e5e5e5;
+  stroke: #171717;
+}
+.vertex-insert {
+  opacity: 0.35;
+  cursor: copy;
+}
+.vertex-insert:hover {
+  opacity: 0.7;
+}
+.vertex-insert-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+.vertex-insert-dot {
+  fill: #fff;
+  stroke: #525252;
+  stroke-width: 1;
+}
+.vertex-insert path {
+  fill: none;
+  stroke: #525252;
+  stroke-width: 1;
+  pointer-events: none;
+}
+.pan-tool .shape-vertex,
+.pan-tool .shape-edge-hit {
+  cursor: grab;
+}
+[data-slot="popover-content"][data-state="closed"] {
+  pointer-events: none;
+}
+.color-picker-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.transparent-swatch {
+  width: 22px;
+  height: 22px;
+  border: 1px solid #d4d4d4;
+  border-radius: 50%;
+  overflow: hidden;
+  position: relative;
+  padding: 0;
+  background-color: #fff;
+  background-image: conic-gradient(#ddd 25%, #fff 0 50%, #ddd 0 75%, #fff 0);
+  background-size: 8px 8px;
+  flex-shrink: 0;
+}
+.transparent-swatch:hover {
+  background-color: #fff;
+  background-image: conic-gradient(#ddd 25%, #fff 0 50%, #ddd 0 75%, #fff 0);
+}
+.transparent-swatch.chosen {
+  outline: 2px solid #737373;
+  outline-offset: 2px;
+}
+.transparent-swatch::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  background: linear-gradient(
+    135deg,
+    transparent 46%,
+    #737373 47% 53%,
+    transparent 54%
+  );
+  pointer-events: none;
+}
+.color-swatches {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.icon-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  width: 100%;
+  align-items: center;
+}
+.icon-choice-popover:has(.icon-choice-row) {
+  width: max-content;
+  max-width: calc(100vw - 32px);
+}
+.icon-choice-row > .icon-choice {
+  flex-shrink: 0;
 }

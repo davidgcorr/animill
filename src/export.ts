@@ -106,8 +106,11 @@ export async function exportAnimation(
   onProgress({ percent: 0, label: "Preparing animation…" });
   await document.fonts.ready;
   signal.throwIfAborted();
+  const videoMatte =
+    (options.format === "mp4" || options.format === "webm") &&
+    exportDoc.background === "transparent";
   const renderer = await createFrameRenderer(
-    exportDoc,
+    videoMatte ? { ...exportDoc, background: "#ffffff" } : exportDoc,
     size,
     camera,
     options.fps,
@@ -169,18 +172,44 @@ export async function exportAnimation(
       // Include the completed state in the final frame of the file.
       await renderer.render(index === count - 1 ? doc.duration : timestamp);
       if (gif) {
-        const { data } = context.getImageData(0, 0, size.width, size.height),
-          palette = quantize(data, 256);
+        const { data } = context.getImageData(0, 0, size.width, size.height);
+        const hasTransparency = exportDoc.background === "transparent";
+        const format = hasTransparency ? "rgba4444" : "rgb565";
+        const palette = quantize(data, hasTransparency ? 255 : 256, {
+          format,
+          oneBitAlpha: true,
+        });
+        let transparentIndex = hasTransparency
+          ? palette.findIndex((color) => color[3] === 0)
+          : -1;
+        // Reserve index zero even for an opaque frame so GIF disposal can
+        // clear it correctly when later frames become transparent.
+        if (hasTransparency && transparentIndex < 0) {
+          palette.unshift([0, 0, 0, 0]);
+          transparentIndex = 0;
+        }
+        if (transparentIndex > 0)
+          [palette[0], palette[transparentIndex]] = [
+            palette[transparentIndex],
+            palette[0],
+          ];
         const delay = Math.max(
           10,
           (Math.round(end * 100) - Math.round(timestamp * 100)) * 10,
         );
-        gif.writeFrame(applyPalette(data, palette), size.width, size.height, {
-          palette,
-          delay,
-          repeat: 0,
-          dispose: 1,
-        });
+        gif.writeFrame(
+          applyPalette(data, palette, format),
+          size.width,
+          size.height,
+          {
+            palette,
+            delay,
+            repeat: 0,
+            dispose: hasTransparency ? 2 : 1,
+            transparent: transparentIndex >= 0,
+            transparentIndex: 0,
+          },
+        );
       } else
         await video!.add(timestamp, end - timestamp, { keyFrame: index === 0 });
       onProgress({

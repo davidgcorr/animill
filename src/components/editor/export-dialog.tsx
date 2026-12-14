@@ -101,9 +101,7 @@ export function ExportDialog({
       control.signal.throwIfAborted();
       if (format === "iframe") {
         const html = await blob.text();
-        const escaped = html
-          .replace(/&/g, "&amp;")
-          .replace(/"/g, "&quot;");
+        const escaped = html.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
         const code = `<iframe srcdoc="${escaped}" width="${width}" height="${height}" style="border:0;max-width:100%;border-radius:8px;overflow:hidden;" loading="lazy"></iframe>`;
         setIframeResult({ code, blob });
         try {
@@ -291,10 +289,7 @@ export function ExportDialog({
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  download(
-                    iframeResult.blob,
-                    `${doc.name || "Untitled"}.html`,
-                  );
+                  download(iframeResult.blob, `${doc.name || "Untitled"}.html`);
                   toast.success("HTML embed downloaded.");
                 }}
               >
@@ -304,6 +299,13 @@ export function ExportDialog({
             </div>
           </div>
         )}
+        {doc.background === "transparent" &&
+          (format === "mp4" || format === "webm") && (
+            <p className="property-hint">
+              Video uses a white background. Choose PNG or GIF to preserve
+              transparency.
+            </p>
+          )}
         <DialogFooter>
           <Button variant="ghost" size="sm" onClick={close}>
             {progress ? "Cancel export" : iframeResult ? "Done" : "Cancel"}

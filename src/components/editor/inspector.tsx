@@ -1,3 +1,9 @@
+import { useState } from "react";
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+} from "@/components/ui/popover";
 import { Copy, Play, Plus, Spline, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -11,15 +17,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
+import { isOpenShape } from "@/shapes";
 import { IconButton } from "./icon-button";
+import { ColorPicker } from "./color-picker";
+import {
+  ShapeChoices,
+  AnimationPicker,
+  AnimationChoices,
+} from "./icon-choices";
 import {
   colors,
   fonts,
@@ -33,7 +40,6 @@ import {
   type Item,
   type Animation,
   type ColorScheme,
-  type ShapeKind,
 } from "@/model";
 export function NumberField({
   label,
@@ -70,6 +76,51 @@ export function NumberField({
         }}
       />
     </Label>
+  );
+}
+export function SliderField({
+  label,
+  value,
+  min = 0,
+  max,
+  step = 1,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min?: number;
+  max: number;
+  step?: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <div className="property-field slider-number-field">
+      <div className="slider-number-heading">
+        <span>{label}</span>
+        <Input
+          aria-label={label}
+          type="number"
+          min={min}
+          max={max}
+          step={step}
+          value={+value.toFixed(2)}
+          onChange={(e) => {
+            if (e.target.value === "") return;
+            const number = Number(e.target.value);
+            if (Number.isFinite(number))
+              onChange(Math.max(min, Math.min(max, number)));
+          }}
+        />
+      </div>
+      <Slider
+        aria-label={`${label} slider`}
+        min={min}
+        max={max}
+        step={step}
+        value={[value]}
+        onValueChange={([number]) => onChange(number)}
+      />
+    </div>
   );
 }
 function hexToHsl(hex: string): [number, number, number] {
@@ -144,12 +195,11 @@ function ColorField({
             onClick={() => onChange(c)}
           />
         ))}
-        <Input
-          className="color-picker"
-          type="color"
-          aria-label={pickerLabel ?? label}
+        <ColorPicker
+          label={pickerLabel ?? label}
+          transparentLabel={`Set ${label.toLowerCase()} transparent`}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
+          onChange={onChange}
         />
       </div>
     </Label>
@@ -172,6 +222,7 @@ export function Inspector({
   onDelete: () => void;
   onPreview: (start?: number) => void;
 }) {
+  const [addingAnimation, setAddingAnimation] = useState(false);
   function updateAnimation(id: string, patch: Partial<Animation>) {
     update({
       animations: item.animations.map((a) =>
@@ -233,35 +284,45 @@ export function Inspector({
             <div className="property-section-title">Appearance</div>
             {item.kind === "shape" ? (
               <>
-                <Label className="property-field">
+                <div className="property-field">
                   <span>Shape</span>
-                  <Select
+                  <ShapeChoices
                     value={item.shape}
-                    onValueChange={(shape) =>
-                      update({ shape: shape as ShapeKind })
+                    onChange={(shape) =>
+                      update({
+                        shape,
+                        vertices: null,
+                        ...(shape === "circle" ? { height: item.width } : {}),
+                      })
                     }
-                  >
-                    <SelectTrigger aria-label="Shape">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="rectangle">Rectangle</SelectItem>
-                      <SelectItem value="ellipse">Ellipse</SelectItem>
-                      <SelectItem value="triangle">Triangle</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </Label>
-                <ColorField
-                  label="Fill"
-                  value={item.background}
-                  onChange={(background) => update({ background })}
-                />
+                  />
+                  {item.vertices && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="reset-vertices"
+                      onClick={() => update({ vertices: null })}
+                    >
+                      Reset vertices
+                    </Button>
+                  )}
+                </div>
+                {!isOpenShape(item.shape) && (
+                  <>
+                    {" "}
+                    <ColorField
+                      label="Fill"
+                      value={item.background}
+                      onChange={(background) => update({ background })}
+                    />
+                  </>
+                )}
                 <ColorField
                   label="Stroke"
                   value={item.stroke}
                   onChange={(stroke) => update({ stroke })}
                 />
-                <NumberField
+                <SliderField
                   label="Stroke width"
                   min={0}
                   max={12}
@@ -285,8 +346,9 @@ export function Inspector({
                     onChange={(height) => update({ height })}
                   />
                 </div>
-                {item.shape === "rectangle" && (
-                  <NumberField
+                {(item.vertices ||
+                  !["circle", "ellipse"].includes(item.shape)) && (
+                  <SliderField
                     label="Corner radius"
                     min={0}
                     max={120}
@@ -346,7 +408,7 @@ export function Inspector({
                   value={item.color}
                   onChange={(color) => update({ color })}
                 />
-                <NumberField
+                <SliderField
                   label="Stroke width"
                   value={item.strokeWidth}
                   min={0}
@@ -442,7 +504,7 @@ export function Inspector({
             )}
             {item.kind === "bezier" ? (
               <>
-                <NumberField
+                <SliderField
                   label="Stroke width"
                   value={item.lineWidth}
                   min={1}
@@ -473,7 +535,9 @@ export function Inspector({
               </Label>
             ) : null}
             <p className="property-hint resize-hint">
-              Drag any corner to resize. Drag the object to move.
+              {item.kind === "shape"
+                ? "Drag vertices to reshape. Hover an edge to add a point."
+                : "Drag any corner to resize. Drag the object to move."}
             </p>
           </>
         )}
@@ -505,25 +569,12 @@ export function Inspector({
                     <span className="animation-index">
                       {String(index + 1).padStart(2, "0")}
                     </span>
-                    <Select
+                    <AnimationPicker
+                      kind={item.kind}
                       value={a.type}
-                      onValueChange={(type) =>
-                        updateAnimation(a.id, {
-                          type: type as Animation["type"],
-                        })
-                      }
-                    >
-                      <SelectTrigger aria-label={`Animation ${index + 1} type`}>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {animationTypes(item.kind).map((type) => (
-                          <SelectItem key={type} value={type}>
-                            {animationLabels[type]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      label={`Animation ${index + 1} type`}
+                      onChange={(type) => updateAnimation(a.id, { type })}
+                    />
                     <IconButton
                       label={`Preview animation ${index + 1}`}
                       onClick={() => onPreview(a.start)}
@@ -571,8 +622,8 @@ export function Inspector({
                 No animations yet. Your object stays visible.
               </p>
             )}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
+            <Popover open={addingAnimation} onOpenChange={setAddingAnimation}>
+              <PopoverTrigger asChild>
                 <Button
                   variant="outline"
                   size="sm"
@@ -583,33 +634,36 @@ export function Inspector({
                   <Plus className="size-3" />
                   Add animation
                 </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                {animationTypes(item.kind).map((type) => (
-                  <DropdownMenuItem
-                    key={type}
-                    onClick={() => {
-                      const start = Math.min(
-                        59.9,
-                        Math.round((animationEnd(item) + 0.2) * 10) / 10,
-                      );
-                      update({
-                        animations: [
-                          ...item.animations,
-                          newAnimation(
-                            type,
-                            start,
-                            Math.min(1.2, +(60 - start).toFixed(2)),
-                          ),
-                        ],
-                      });
-                    }}
-                  >
-                    {animationLabels[type]}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+              </PopoverTrigger>
+              <PopoverContent
+                aria-hidden={!addingAnimation}
+                side="left"
+                align="end"
+                className="icon-choice-popover"
+              >
+                <div className="icon-choice-heading">Add animation</div>
+                <AnimationChoices
+                  kind={item.kind}
+                  onChange={(type) => {
+                    const start = Math.min(
+                      59.9,
+                      Math.round((animationEnd(item) + 0.2) * 10) / 10,
+                    );
+                    update({
+                      animations: [
+                        ...item.animations,
+                        newAnimation(
+                          type,
+                          start,
+                          Math.min(1.2, +(60 - start).toFixed(2)),
+                        ),
+                      ],
+                    });
+                    setAddingAnimation(false);
+                  }}
+                />
+              </PopoverContent>
+            </Popover>
             <p className="property-hint animation-hint">
               Set a start time for each effect. Overlap effects to combine them.
             </p>

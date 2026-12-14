@@ -1,5 +1,16 @@
 export type Kind = "code" | "latex" | "bezier" | "text" | "shape";
-export type ShapeKind = "rectangle" | "ellipse" | "triangle";
+export type ShapeKind =
+  | "rectangle"
+  | "ellipse"
+  | "triangle"
+  | "circle"
+  | "diamond"
+  | "pentagon"
+  | "hexagon"
+  | "star"
+  | "polygon"
+  | "line"
+  | "arrow";
 export type Point = [number, number];
 export type AnimationType =
   | "fadeIn"
@@ -11,11 +22,7 @@ export type AnimationType =
   | "fadeOut"
   | "pulse";
 export type FontFamily =
-  | "inter"
-  | "space-grotesk"
-  | "playfair"
-  | "jetbrains-mono"
-  | "caveat";
+  "inter" | "space-grotesk" | "playfair" | "jetbrains-mono" | "caveat";
 export type ColorScheme = "paper" | "midnight" | "solarized" | "plain";
 export interface Animation {
   id: string;
@@ -41,6 +48,7 @@ export interface Item {
   colorScheme: ColorScheme;
   animations: Animation[];
   shape: ShapeKind;
+  vertices: Point[] | null;
   width: number;
   height: number;
   radius: number;
@@ -212,6 +220,7 @@ export function newItem(kind: Kind): Item {
     strokeWidth: kind === "shape" ? 1.5 : 1,
     colorScheme: "paper",
     shape: "rectangle",
+    vertices: null,
     width: 220,
     height: 140,
     radius: 12,
@@ -273,7 +282,9 @@ export function loadDocument(): Document {
   }
   return initial;
 }
-const hex = (v: unknown) => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+const validColor = (value: unknown) =>
+  value === "transparent" ||
+  (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value));
 const finite = (v: unknown): v is number =>
   typeof v === "number" && Number.isFinite(v);
 export function validateDocument(value: unknown): Document {
@@ -285,7 +296,7 @@ export function validateDocument(value: unknown): Document {
     !finite(raw.duration) ||
     raw.duration < 1 ||
     raw.duration > 60 ||
-    !hex(raw.background) ||
+    !validColor(raw.background) ||
     !Array.isArray(raw.items) ||
     raw.items.length > 100
   )
@@ -296,6 +307,7 @@ export function validateDocument(value: unknown): Document {
     items: raw.items.map((entry: Record<string, unknown>) => {
       const additions = {
         shape: "rectangle",
+        vertices: null,
         width: 220,
         height: 140,
         radius: 12,
@@ -303,7 +315,8 @@ export function validateDocument(value: unknown): Document {
         fontWeight: 400,
         textAlign: "left",
       };
-      if (raw.version === 3) return { fontFamily: additions.fontFamily, ...entry };
+      if (raw.version === 3)
+        return { vertices: null, fontFamily: additions.fontFamily, ...entry };
       if (raw.version === 2) return { ...additions, ...entry };
       if (
         !entry ||
@@ -348,9 +361,9 @@ export function validateDocument(value: unknown): Document {
       !["code", "latex", "bezier", "text", "shape"].includes(i.kind) ||
       typeof i.content !== "string" ||
       i.content.length > 20000 ||
-      !hex(i.color) ||
-      !hex(i.background) ||
-      !hex(i.stroke) ||
+      !validColor(i.color) ||
+      !validColor(i.background) ||
+      !validColor(i.stroke) ||
       !Object.hasOwn(schemes, i.colorScheme) ||
       typeof i.hidden !== "boolean" ||
       ![i.x, i.y, i.fontSize, i.lineWidth, i.scale, i.strokeWidth].every(
@@ -364,7 +377,29 @@ export function validateDocument(value: unknown): Document {
       i.lineWidth > 30 ||
       i.strokeWidth < 0 ||
       i.strokeWidth > 12 ||
-      !["rectangle", "ellipse", "triangle"].includes(i.shape) ||
+      ![
+        "rectangle",
+        "ellipse",
+        "triangle",
+        "circle",
+        "diamond",
+        "pentagon",
+        "hexagon",
+        "star",
+        "polygon",
+        "line",
+        "arrow",
+      ].includes(i.shape) ||
+      (i.vertices !== null &&
+        (!Array.isArray(i.vertices) ||
+          i.vertices.length < (["line", "arrow"].includes(i.shape) ? 2 : 3) ||
+          i.vertices.length > 128 ||
+          !i.vertices.every(
+            (p) =>
+              Array.isArray(p) &&
+              p.length === 2 &&
+              p.every((n) => finite(n) && Math.abs(n) <= 100),
+          ))) ||
       !Object.hasOwn(fonts, i.fontFamily) ||
       ![400, 500, 600, 700].includes(i.fontWeight) ||
       !["left", "center", "right"].includes(i.textAlign) ||

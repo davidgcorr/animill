@@ -1,6 +1,6 @@
+import { shapeVertices, isOpenShape } from "./shapes";
 import {
   Code,
-  Circle,
   Curve,
   Line,
   Shape,
@@ -29,10 +29,30 @@ import {
 import { parser } from "@lezer/javascript";
 import { HighlightStyle } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
-import { fonts, schemes, type Document, type Item, type ColorScheme } from "./model";
+import {
+  fonts,
+  schemes,
+  type Document,
+  type Item,
+  type ColorScheme,
+} from "./model";
 import { sampleAnimations } from "./animation";
 import { naturalBounds } from "./viewport";
 import type { Camera, Viewport } from "./viewport";
+export async function ensureSceneFonts(doc: Document) {
+  if (!document.fonts) return;
+  const requests = new Map<string, string>();
+  for (const item of doc.items) {
+    if (item.hidden || !["text", "code"].includes(item.kind)) continue;
+    const face = `${item.fontWeight} ${item.fontSize}px ${fonts[item.fontFamily]?.family ?? "sans-serif"}`;
+    requests.set(face, (requests.get(face) ?? "") + item.content.slice(0, 160));
+  }
+  await Promise.allSettled(
+    [...requests].map(([face, text]) =>
+      document.fonts.load(face, text || "ABCabc123"),
+    ),
+  );
+}
 const highlighters = new Map<ColorScheme, LezerHighlighter>();
 function highlighter(scheme: ColorScheme) {
   if (scheme === "plain") return null;
@@ -182,6 +202,10 @@ export function createEngine(
       if (!node) return;
       node.position([item.x, item.y]);
       node.scale(item.scale);
+      if (item.kind === "shape" && node instanceof Line) {
+        node.points(shapeVertices(item));
+        node.radius(item.radius);
+      }
       if (node instanceof CubicBezier) {
         node.p0(item.points[0]);
         node.p1(item.points[1]);
@@ -216,6 +240,8 @@ export async function createFrameRenderer(
   fps: number,
   signal: AbortSignal,
 ) {
+  await ensureSceneFonts(doc);
+  signal.throwIfAborted();
   const { project, nodes } = sceneProject(doc, camera);
   const stage = new Stage(),
     size = new Vector2(viewport.width, viewport.height);
@@ -263,6 +289,10 @@ export async function createFrameRenderer(
     },
   };
 }
+const sceneColor = (color: string) =>
+  color === "transparent" ? "rgba(0, 0, 0, 0)" : color;
+// An absent fill leaves the stroke independent, including during curve reveals.
+const sceneFill = (color: string) => (color === "transparent" ? null : color);
 function makeNode(i: Item): Node {
   const props = { x: i.x, y: i.y, scale: i.scale };
   if (i.kind === "text") {
@@ -276,7 +306,7 @@ function makeNode(i: Item): Node {
         fontWeight: i.fontWeight,
         lineHeight: i.fontSize * 1.4,
         textAlign: i.textAlign,
-        fill: i.color,
+        fill: sceneColor(i.color),
         width: b.width,
         height: b.height,
         offset: [-1, -1],
@@ -286,32 +316,20 @@ function makeNode(i: Item): Node {
     );
     return root;
   }
-  if (i.kind === "shape") {
-    const appearance = {
+  if (i.kind === "shape")
+    return new Line({
       ...props,
-      width: i.width,
-      height: i.height,
-      fill: i.background,
-      stroke: i.stroke,
+      points: shapeVertices(i),
+      closed: !isOpenShape(i.shape),
+      endArrow: i.shape === "arrow",
+      arrowSize: Math.max(12, i.strokeWidth * 4),
+      lineCap: "round",
+      fill: isOpenShape(i.shape) ? null : sceneFill(i.background),
+      stroke: sceneColor(i.stroke),
       lineWidth: i.strokeWidth,
-    };
-    if (i.shape === "ellipse") return new Circle(appearance);
-    if (i.shape === "triangle")
-      return new Line({
-        ...props,
-        points: [
-          [0, -i.height / 2],
-          [i.width / 2, i.height / 2],
-          [-i.width / 2, i.height / 2],
-        ],
-        closed: true,
-        fill: i.background,
-        stroke: i.stroke,
-        lineWidth: i.strokeWidth,
-        lineJoin: "round",
-      });
-    return new Rect({ ...appearance, radius: i.radius });
-  }
+      radius: i.radius,
+      lineJoin: "round",
+    });
   if (i.kind === "bezier")
     return new CubicBezier({
       ...props,
@@ -319,7 +337,7 @@ function makeNode(i: Item): Node {
       p1: i.points[1],
       p2: i.points[2],
       p3: i.points[3],
-      stroke: i.color,
+      stroke: sceneColor(i.color),
       lineWidth: i.lineWidth,
       lineCap: "round",
     });
@@ -327,7 +345,7 @@ function makeNode(i: Item): Node {
     return new Latex({
       ...props,
       tex: i.content,
-      fill: i.color,
+      fill: sceneColor(i.color),
       fontSize: i.fontSize,
     });
   const bounds = naturalBounds(i);
@@ -335,24 +353,24 @@ function makeNode(i: Item): Node {
     ...props,
     width: bounds.width,
     height: bounds.height,
-    fill: i.background,
-    stroke: i.stroke,
+    fill: sceneFill(i.background),
+    stroke: sceneColor(i.stroke),
     lineWidth: i.strokeWidth,
     radius: 10,
   });
-  card.add(
-    new Code({
-      code: i.content,
-      fontSize: i.fontSize,
-      fontFamily: fonts[i.fontFamily]?.family ?? "monospace",
-      lineHeight: i.fontSize * 1.5,
-      fill: i.color,
-      highlighter: highlighter(i.colorScheme),
-      offset: [-1, -1],
-      x: bounds.x + 30,
-      y: bounds.y + 30,
-    }),
-  );
+  const code = new Code({
+    code: i.content,
+    opacity: i.color === "transparent" ? 0 : 1,
+    fontSize: i.fontSize,
+    fontFamily: fonts[i.fontFamily]?.family ?? "monospace",
+    lineHeight: i.fontSize * 1.5,
+    fill: sceneColor(i.color),
+    highlighter: highlighter(i.colorScheme),
+    offset: [-1, -1],
+    x: bounds.x + 30,
+    y: bounds.y + 30,
+  });
+  card.add(code);
   return card;
 }
 const glyphCache = new WeakMap<Latex, Node[]>();
@@ -370,6 +388,7 @@ function latexGlyphs(latex: Latex) {
   return glyphCache.get(latex)!;
 }
 function withAlpha(hex: string, alpha: number) {
+  if (hex === "transparent") return null;
   const a = Math.max(0, Math.min(1, alpha));
   if (a >= 0.999) return hex;
   const clean = hex.replace("#", "");
@@ -386,7 +405,11 @@ function applyFrame(node: Node, item: Item, time: number) {
   node.scale(item.scale * state.scale);
   if (node instanceof Curve) node.end(state.reveal);
   if (item.kind === "shape" && node instanceof Shape) {
-    node.fill(withAlpha(item.background, state.fillReveal));
+    node.fill(
+      isOpenShape(item.shape)
+        ? null
+        : withAlpha(item.background, state.fillReveal),
+    );
   }
   if (item.kind === "latex" && node instanceof Latex) {
     const leaves = latexGlyphs(node);

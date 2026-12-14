@@ -9,6 +9,7 @@ import {
   EyeOff,
   Type,
   Shapes,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -19,7 +20,9 @@ import {
 } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
 import { IconButton } from "./icon-button";
-import { itemLabel, type Item, type Kind } from "@/model";
+import { itemLabel, type Item, type Kind, type ShapeKind } from "@/model";
+import { useState } from "react";
+import { ShapeChoices } from "./icon-choices";
 export const kindIcons = {
   code: Code2,
   latex: SquareFunction,
@@ -42,15 +45,18 @@ export function ToolDock({
   selected,
   onSelect,
   onHide,
+  onAddShape,
 }: {
   tool: "select" | "hand";
   setTool: (t: "select" | "hand") => void;
   onAdd: (k: Kind) => void;
+  onAddShape: (shape: ShapeKind) => void;
   items: Item[];
   selected: string | null;
   onSelect: (id: string) => void;
   onHide: (i: Item) => void;
 }) {
+  const [shapesOpen, setShapesOpen] = useState(false);
   return (
     <Card
       className="floating-panel creation-toolbar"
@@ -72,7 +78,7 @@ export function ToolDock({
         <Hand />
       </IconButton>
       <Separator orientation="vertical" className="!h-4 mx-1" />
-      {(["code", "latex", "bezier", "text", "shape"] as Kind[]).map((kind) => {
+      {(["code", "latex", "bezier", "text"] as Kind[]).map((kind) => {
         const Icon = kindIcons[kind];
         return (
           <IconButton
@@ -84,6 +90,39 @@ export function ToolDock({
           </IconButton>
         );
       })}
+      <Popover open={shapesOpen} onOpenChange={setShapesOpen}>
+        <PopoverTrigger asChild>
+          <Button
+            variant="ghost"
+            className="editor-icon shape-menu-trigger"
+            aria-label="Add shape"
+            title="Add shape"
+          >
+            <Shapes />
+            <ChevronDown className="picker-chevron" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          aria-hidden={!shapesOpen}
+          side="bottom"
+          align="center"
+          sideOffset={12}
+          className="icon-choice-popover"
+        >
+          <div className="icon-choice-heading">Shapes</div>
+          <ShapeChoices
+            create
+            onAddBezier={() => {
+              onAdd("bezier");
+              setShapesOpen(false);
+            }}
+            onChange={(shape) => {
+              onAddShape(shape);
+              setShapesOpen(false);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
       <Separator orientation="vertical" className="!h-4 mx-1" />
       <Popover>
         <PopoverTrigger asChild>

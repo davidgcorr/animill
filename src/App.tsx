@@ -50,11 +50,14 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { IconButton } from "@/components/editor/icon-button";
 import { Inspector } from "@/components/editor/inspector";
+import { ColorPicker } from "@/components/editor/color-picker";
 import { ExportDialog } from "@/components/editor/export-dialog";
 import type { ExportFormat } from "./export";
+import { ShapeHandles } from "@/components/editor/shape-handles";
+import { normalizedVertices, shapePreset } from "./shapes";
 import { ToolDock } from "@/components/editor/tool-dock";
 import { Timeline } from "@/components/editor/timeline";
-import { createEngine, type Engine } from "./engine";
+import { createEngine, ensureSceneFonts, type Engine } from "./engine";
 import {
   animationEnd,
   loadDocument,
@@ -64,6 +67,7 @@ import {
   type Item,
   type Kind,
   type Point,
+  type ShapeKind,
 } from "./model";
 import {
   fitCamera,
@@ -184,11 +188,12 @@ export default function App() {
       engine.current?.player.requestSeek(0);
     setPlaying(!playing);
   }
-  function add(kind: Kind) {
+  function add(kind: Kind, shape?: ShapeKind) {
     const c = cameraRef.current;
     const base = newItem(kind);
     const added = {
       ...base,
+      ...(shape ? shapePreset(shape) : {}),
       x: Math.round(-c.x / c.zoom),
       y: Math.round(-c.y / c.zoom),
       animations: base.animations.map((a) => ({
@@ -256,10 +261,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
       if (!host.current) return;
       setError("");
       try {
+        await ensureSceneFonts(renderDoc);
+        if (cancelled || !host.current) return;
         const current = createEngine(
           renderDoc,
           host.current,
@@ -282,6 +290,7 @@ export default function App() {
       }
     }, 120);
     return () => {
+      cancelled = true;
       clearTimeout(timer);
       engine.current?.dispose();
       engine.current = null;
@@ -468,6 +477,8 @@ export default function App() {
             positions: Record<string, Point>;
             point?: number;
             corner?: number;
+            vertex?: number;
+            vertexBase?: Item;
             before: Document;
           }
       )
@@ -514,6 +525,7 @@ export default function App() {
     i: Item,
     point?: number,
     corner?: number,
+    vertex?: number,
   ) {
     if (e.button !== 0 && e.button !== 1) return;
     e.stopPropagation();
@@ -522,9 +534,15 @@ export default function App() {
       return;
     }
     e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (vertex !== undefined) surface.current!.setPointerCapture(e.pointerId);
+    else e.currentTarget.setPointerCapture(e.pointerId);
     let activeIds: string[];
-    if (e.shiftKey && point === undefined && corner === undefined) {
+    if (
+      e.shiftKey &&
+      point === undefined &&
+      corner === undefined &&
+      vertex === undefined
+    ) {
       activeIds = selectedIds.includes(i.id)
         ? selectedIds.filter((id) => id !== i.id)
         : [...selectedIds, i.id];
@@ -532,7 +550,8 @@ export default function App() {
     } else if (
       selectedIds.includes(i.id) &&
       point === undefined &&
-      corner === undefined
+      corner === undefined &&
+      vertex === undefined
     ) {
       activeIds = selectedIds;
     } else {
@@ -542,7 +561,8 @@ export default function App() {
     setPlaying(false);
     const positions: Record<string, Point> = {};
     for (const entry of doc.items) {
-      if (activeIds.includes(entry.id)) positions[entry.id] = [entry.x, entry.y];
+      if (activeIds.includes(entry.id))
+        positions[entry.id] = [entry.x, entry.y];
     }
     gesture.current = {
       type: "object",
@@ -553,8 +573,31 @@ export default function App() {
       positions,
       point,
       corner,
+      vertex,
+      vertexBase: vertex !== undefined ? i : undefined,
       before: doc,
     };
+  }
+  function insertVertex(
+    e: React.PointerEvent,
+    item: Item,
+    edge: number,
+    point: Point,
+  ) {
+    const vertices = [...normalizedVertices(item)];
+    if (vertices.length >= 128) return;
+    vertices.splice(edge + 1, 0, [
+      point[0] / item.width,
+      point[1] / item.height,
+    ]);
+    const changed = { ...item, vertices };
+    startDrag(e, changed, undefined, undefined, edge + 1);
+    engine.current?.updateItem(changed);
+    setSaved(false);
+    setDoc((previous) => ({
+      ...previous,
+      items: previous.items.map((i) => (i.id === item.id ? changed : i)),
+    }));
   }
   function movePointer(e: React.PointerEvent) {
     const g = gesture.current;
@@ -583,10 +626,7 @@ export default function App() {
             top = entry.y + b.y,
             bottom = top + b.height;
           return (
-            right >= x &&
-            left <= x + width &&
-            bottom >= y &&
-            top <= y + height
+            right >= x && left <= x + width && bottom >= y && top <= y + height
           );
         })
         .map((entry) => entry.id);
@@ -596,14 +636,37 @@ export default function App() {
       return;
     }
     setSaved(false);
-    if (g.corner !== undefined || g.point !== undefined) {
-      const original = g.before.items.find((i) => i.id === g.id)!;
+    if (
+      g.corner !== undefined ||
+      g.point !== undefined ||
+      g.vertex !== undefined
+    ) {
+      const original =
+        g.vertexBase ?? g.before.items.find((i) => i.id === g.id)!;
       let moved = { ...original };
       if (g.corner !== undefined) {
         moved = resizeItem(original, g.corner, [
           p[0] - g.start[0],
           p[1] - g.start[1],
         ]);
+      } else if (g.vertex !== undefined) {
+        moved.vertices = [...normalizedVertices(original)];
+        moved.vertices[g.vertex] = [
+          Math.max(
+            -100,
+            Math.min(
+              100,
+              (p[0] - original.x) / original.scale / original.width,
+            ),
+          ),
+          Math.max(
+            -100,
+            Math.min(
+              100,
+              (p[1] - original.y) / original.scale / original.height,
+            ),
+          ),
+        ];
       } else if (g.point !== undefined) {
         moved.points = [...original.points];
         moved.points[g.point] = [
@@ -697,7 +760,14 @@ export default function App() {
               {doc.items
                 .filter((i) => !i.hidden)
                 .map((i) => {
-                  const b = itemBounds(i),
+                  const natural = itemBounds(i);
+                  const padding = i.kind === "shape" ? 8 / camera.zoom : 0;
+                  const b = {
+                      x: natural.x - padding,
+                      y: natural.y - padding,
+                      width: natural.width + padding * 2,
+                      height: natural.height + padding * 2,
+                    },
                     active = selectedIds.includes(i.id),
                     singleActive = selectedIds.length === 1 && active;
                   return (
@@ -735,6 +805,18 @@ export default function App() {
                               style={{ strokeWidth: 1 / camera.zoom }}
                             />
                           ))}
+                          {i.kind === "shape" && (
+                            <ShapeHandles
+                              item={i}
+                              zoom={camera.zoom}
+                              onVertex={(e, index) =>
+                                startDrag(e, i, undefined, undefined, index)
+                              }
+                              onInsert={(e, edge, point) =>
+                                insertVertex(e, i, edge, point)
+                              }
+                            />
+                          )}
                           {i.kind === "bezier" && (
                             <g
                               className="handles"
@@ -884,7 +966,10 @@ export default function App() {
           <IconButton label="Export video" onClick={() => openExport("webm")}>
             <Film />
           </IconButton>
-          <IconButton label="Export iframe" onClick={() => openExport("iframe")}>
+          <IconButton
+            label="Export iframe"
+            onClick={() => openExport("iframe")}
+          >
             <CodeXml />
           </IconButton>
         </Card>
@@ -900,6 +985,7 @@ export default function App() {
           tool={tool}
           setTool={setTool}
           onAdd={add}
+          onAddShape={(shape) => add("shape", shape)}
           items={doc.items}
           selected={selected}
           onSelect={focusObject}
@@ -1064,14 +1150,10 @@ export default function App() {
               <Label className="property-field">
                 <span>Background</span>
                 <div className="flex items-center gap-3">
-                  <Input
-                    className="color-picker"
-                    type="color"
-                    aria-label="Canvas background"
+                  <ColorPicker
+                    label="Canvas background"
                     value={doc.background}
-                    onChange={(e) =>
-                      commit({ ...doc, background: e.target.value })
-                    }
+                    onChange={(background) => commit({ ...doc, background })}
                   />
                   <span className="font-mono text-xs text-muted-foreground">
                     {doc.background.toUpperCase()}
